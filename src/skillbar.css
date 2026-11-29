@@ -265,3 +265,64 @@
 .skill-row .skill-ico.sup .skill-glyph {
   opacity: 0.85;
 }
+
+/* ── 任務卡：電腦照舊往下排；手機移到小地圖左邊，不壓到右下角技能鍵 ── */
+.qstack,
+.quest-arrows,
+.quest-chip .ql {
+  display: contents;
+}
+.touch .qstack {
+  position: absolute;
+  top: 52px;
+  right: 100%;
+  margin-right: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+.touch .quest-arrows {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  order: -1;
+}
+.touch .quest-arrows .quest-arrow {
+  margin-top: 0;
+}
+.touch .quest-chip {
+  position: relative;
+  max-width: none;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+/* 任務說明：浮在標題下面、半透明、字小一點，幾秒後自動收起 */
+.touch .quest-chip .ql {
+  position: absolute;
+  top: calc(100% + 3px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 176px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(40, 30, 50, 0.46);
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: normal;
+  text-align: right;
+  pointer-events: none;
+}
+/* 手機的訊息列：字小一點、會換行，不橫跨整個畫面 */
+.touch .feed {
+  max-width: 36vw;
+  font-size: 11px;
+  line-height: 1.3;
+}
+.touch .quest-arrow,
+.touch .quest-arrow span {
+  white-space: nowrap;
+}

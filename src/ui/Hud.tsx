@@ -36,7 +36,9 @@ function useFullscreen() {
 
 const BUFF_TEXT = { atkSpeed: '攻速↑', atk: '攻擊↑', def: '防禦↑', maxHp: '生命↑', guard: '壁壘', crit: '暴擊↑', moveSpeed: '移速↑' } as const
 const FEED_SECONDS = 7
+const FEED_SECONDS_TOUCH = 5
 const QUEST_OPEN_MS = 9000
+const QUEST_OPEN_MS_TOUCH = 6000
 
 const pct = (value: number, max: number) => `${Math.max(0, Math.min(1, value / max)) * 100}%`
 
@@ -141,7 +143,7 @@ export function Hud() {
   const need = expToNext(me.level)
   const points = party.reduce((n, u) => n + pointsLeft(u.classId!), 0)
   const ups = upgradeCount([heroProfile.classId, ...progress.recruited])
-  const feed = combat.feed.filter((f) => combat.time - f.time < FEED_SECONDS).slice(-3)
+  const feed = combat.feed.filter((f) => combat.time - f.time < (isTouch ? FEED_SECONDS_TOUCH : FEED_SECONDS)).slice(isTouch ? -2 : -3)
   const potionReady = progress.potions > 0 && combat.potionCd <= 0
   const quest = questInfo()
   const questKey = quest.title + quest.lines.join()
@@ -149,7 +151,7 @@ export function Hud() {
   // 任務有更新時自動展開幾秒，之後收回只剩標題
   useEffect(() => {
     setQuestOpen(true)
-    const id = setTimeout(() => setQuestOpen(false), QUEST_OPEN_MS)
+    const id = setTimeout(() => setQuestOpen(false), isTouch ? QUEST_OPEN_MS_TOUCH : QUEST_OPEN_MS)
     return () => clearTimeout(id)
   }, [questKey])
 
@@ -339,14 +341,25 @@ export function Hud() {
           </div>
         )}
         {!menuOpen && !safe && minimap && <MiniMap />}
+        {/* 任務：電腦在右側往下排；手機移到小地圖左邊（箭頭一排、說明浮在標題下），不壓到右下角的技能鍵 */}
         {!menuOpen && (
-          <button className={'quest-chip' + (questOpen ? ' open' : '')} onClick={() => setQuestOpen((v) => !v)}>
-            <b>◆ {quest.title}</b>
-            {questOpen && quest.lines.map((l) => <span key={l}>{l}</span>)}
-          </button>
+          <div className="qstack">
+            <button className={'quest-chip' + (questOpen ? ' open' : '')} onClick={() => setQuestOpen((v) => !v)}>
+              <b>◆ {quest.title}</b>
+              {questOpen && (
+                <span className="ql">
+                  {quest.lines.map((l) => (
+                    <span key={l}>{l}</span>
+                  ))}
+                </span>
+              )}
+            </button>
+            <div className="quest-arrows">
+              <QuestArrow />
+              <QuestArrow side />
+            </div>
+          </div>
         )}
-        {!menuOpen && <QuestArrow />}
-        {!menuOpen && <QuestArrow side />}
       </div>
 
       <div className="hud-bl">
