@@ -34,6 +34,8 @@ export const combat = {
   /** 距離上次戰鬥結束的秒數（用於回血與隊友復活） */
   calm: 99,
   heroDown: 0,
+  /** 主角持續往遠離怪物的方向走了幾秒；超過門檻隊友就收手跟著走 */
+  leaving: 0,
   /** 頓幀：大於 0 時戰鬥時間暫時變慢，強調命中瞬間 */
   hitStop: 0,
   potionCd: 0,
@@ -434,6 +436,7 @@ export function initCombat(heroName: string, heroClass: ClassId, at = SPAWN) {
   combat.inCombat = false
   combat.calm = 99
   combat.heroDown = 0
+  combat.leaving = 0
   combat.hitStop = 0
   combat.potionCd = 0
   clearFx()

@@ -125,7 +125,8 @@ await ev(() => {
   const sw = window.__sw
   for (const u of sw.combat.units.filter((u) => u.tag === 'ev_herb' && u.alive)) sw.actions.kill(u)
 })
-await wait(2800) // 事件結束的對話會等脫戰約 2 秒才播放
+// 事件結束的對話會等脫戰約 2 秒才播放（機器忙時更久，所以輪詢等到對話出現，最多 10 秒）
+await page.waitForFunction(() => !!window.__sw.useGame.getState().dialog || window.__sw.progress.recruited.includes('apothecary'), null, { timeout: 10000 }).catch(() => {})
 d = await finishDialog()
 await ev(() => window.__sw.useGame.getState().dialog && window.__sw.useGame.getState().advanceDialog())
 await wait(200)

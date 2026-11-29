@@ -516,6 +516,24 @@ function updateHazards(dt: number) {
 }
 
 // ── 隊友 AI ──
+/** 主角連續往遠離怪物的方向走多少秒，就算「離開戰鬥」（翻滾、短暫後退不算） */
+const LEAVE_AFTER = 0.5
+
+/** 更新「主角離開中」計時：走動中且背對目標（沒有目標就只看是否在走）才累計；站定、轉向目標就歸零 */
+function updateLeaving(h: Unit, dt: number) {
+  const moving = h.alive && h.speed > 0.8 && runtime.dodge.time <= 0
+  let away = moving
+  const t = unitById(h.targetId)
+  if (moving && t && t.alive) {
+    // 主角面向（sin, cos）與「指向目標」的內積：背對目標才算遠離；往目標跑是在接近、不算
+    const dx = t.x - h.x
+    const dz = t.z - h.z
+    const d = Math.hypot(dx, dz) || 1
+    away = (Math.sin(h.facing) * dx + Math.cos(h.facing) * dz) / d < 0.25
+  }
+  combat.leaving = away ? combat.leaving + dt : 0
+}
+
 function follow(u: Unit, h: Unit, slot: number, dt: number) {
   const f = FORMATION[slot % FORMATION.length]
   const sin = Math.sin(h.facing)
@@ -621,10 +639,15 @@ function allyAI(u: Unit, slot: number, h: Unit, engaged: Unit[], party: Unit[], 
     return
   }
 
+  // 主角正在離開戰鬥：隊友收手、跟著走（不管怪物有沒有追過來）
+  if (combat.leaving >= LEAVE_AFTER) {
+    u.targetId = null
+    return follow(u, h, slot, dt)
+  }
   // 目標：優先打主角鎖定的怪，否則打離自己最近、正在攻擊隊伍的怪；不追離主角太遠的怪
   let t = unitById(h.targetId)
   if (!t || !t.alive || !h.alive) t = autoPick(engaged, u)
-  if (t && dist(t, h) > 20) t = undefined
+  if (t && dist(t, h) > 14) t = undefined
   u.targetId = t ? t.id : null
   if (!t) return follow(u, h, slot, dt)
 
@@ -987,8 +1010,9 @@ export function updateCombat(dt: number) {
   h.facing = runtime.player.facing
   h.speed = runtime.player.speed
 
+  updateLeaving(h, dt)
   const party = c.units.filter((u) => u.team === 'party' && u.alive)
-  const engaged = c.units.filter((u) => u.team === 'enemy' && u.alive && u.targetId !== null)
+  const engaged =c.units.filter((u) => u.team === 'enemy' && u.alive && u.targetId !== null)
   c.inCombat = engaged.length > 0
   c.calm = c.inCombat ? 0 : c.calm + dt
 
