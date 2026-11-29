@@ -28,5 +28,7 @@ export interface CueCtx {
   /** 施放者面向（弧度；0 = +Z） */
   facing: number
   p: FxParams
+  /** 作用半徑覆寫（技能樹加成後的實際半徑）；沒有就用 p.radius */
+  r?: number
   shake?: (amount: number) => void
 }

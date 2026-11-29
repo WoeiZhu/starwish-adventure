@@ -1,15 +1,16 @@
 // 戰鬥動作：傷害、治療、增益、普攻、技能施放。全部由資料表（classes.ts）驅動，
 // 並在每個動作上觸發對應的特效、音效與打擊回饋。
-import { CLASSES, type BuffStat, type SkillEffect } from '../../data/classes'
+import { CLASSES, type BuffStat, type SkillDef, type SkillEffect } from '../../data/classes'
 import { inSafeZone } from '../../data/world'
 import { sfx } from '../../systems/sfx'
 import { runtime } from '../runtime'
-import { DEMO_SKILLS, type DemoSkillId } from '../../skills/demoSkills'
+import { DEMO_SKILLS } from '../../skills/demoSkills'
+import { hasFx } from '../../skills/skillFx'
 import { inArc } from '../../skills/hitTest'
 import { rollDamage } from './damageCalc'
 import { burst, emit, flash, pillar, ring, shake, slash } from './fx'
 import { onEnemyKilled } from './rewards'
-import { playImpact, playSkill } from './skillRunner'
+import { cueAt, playFx, playImpact, playSkill } from './skillRunner'
 import { resolveCollisions } from '../../systems/collision'
 import { addFloater, combat, dist, removeBuffs, unitById } from './state'
 import type { CastResult, Spore, Unit } from './types'
@@ -212,9 +213,12 @@ export function heal(u: Unit, amount: number, ownFx = false) {
   ring(u.x, u.z, '#8dffb0', 0.3, 1, 0.4)
 }
 
-function addBuff(u: Unit, stat: BuffStat, amount: number, duration: number) {
-  pillar(u.x, u.z, BUFF_COLOR[stat], 0.6, 3, 0.6)
-  ring(u.x, u.z, BUFF_COLOR[stat], 0.3, 1.3, 0.45)
+function addBuff(u: Unit, stat: BuffStat, amount: number, duration: number, fx?: { id: string; owner: Unit }) {
+  if (fx && hasFx(`${fx.id}:member`)) playFx(`${fx.id}:member`, fx.owner, u)
+  else {
+    pillar(u.x, u.z, BUFF_COLOR[stat], 0.6, 3, 0.6)
+    ring(u.x, u.z, BUFF_COLOR[stat], 0.3, 1.3, 0.45)
+  }
   const old = u.buffs.find((b) => b.stat === stat)
   if (old) {
     old.time = duration // 同種增益只刷新時間，不疊加
@@ -256,7 +260,7 @@ export function enemyShot(u: Unit, t: Unit, power: number, color: string, delay 
   if (audible(u)) sfx.shoot(true)
 }
 
-function spawnProjectile(u: Unit, t: Unit, power: number, delay: number, pierce: boolean, splash: number, big: boolean, vfx?: DemoSkillId) {
+function spawnProjectile(u: Unit, t: Unit, power: number, delay: number, pierce: boolean, splash: number, big: boolean, vfx?: string) {
   const d = dist(u, t) || 1
   // 弓箭手的箭都套用「弓箭射擊」的拖尾與命中特效
   const fx = vfx ?? (u.classId === 'archer' ? 'archer_shot' : undefined)
@@ -321,6 +325,12 @@ export function basicAttack(u: Unit, t: Unit) {
 const party = () => combat.units.filter((u) => u.team === 'party' && u.alive)
 const enemies = () => combat.units.filter((u) => u.team === 'enemy' && u.alive)
 
+/** 技能的實際作用半徑（含技能樹加成），給特效用；沒有半徑的技能回傳 undefined */
+function fxRadius(sk: SkillDef, u: Unit, idx: number): number | undefined {
+  for (const e of sk.effects) if ('radius' in e && typeof e.radius === 'number') return e.radius + (u.mods?.radius[idx] ?? 0)
+  return undefined
+}
+
 function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, skillId: string) {
   // 技能樹加成
   const mods = u.mods
@@ -336,31 +346,36 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
           onLaunch: () => target.alive && spawnProjectile(u, target, power, 0, false, e.splash ?? 0, true, 'mage_fireball'),
         })
       } else if (t) {
+        const own = hasFx(skillId)
         for (let i = 0; i < e.count; i++) {
-          spawnProjectile(u, t, e.power * mul, 0.1 + i * (e.interval ?? 0), !!e.pierce, e.splash ?? 0, e.power >= 2)
+          spawnProjectile(u, t, e.power * mul, 0.1 + i * (e.interval ?? 0), !!e.pierce, e.splash ?? 0, e.power >= 2, own ? skillId : undefined)
         }
-        flash(u.x + Math.sin(u.facing) * 0.5, 0.85, u.z + Math.cos(u.facing) * 0.5, attackColor(u), 0.9, 0.16)
+        if (!own) flash(u.x + Math.sin(u.facing) * 0.5, 0.85, u.z + Math.cos(u.facing) * 0.5, attackColor(u), 0.9, 0.16)
       }
       break
     case 'melee':
       if (t) {
-        // 重擊：大刀光 + 衝擊波
-        slash(u.x, u.z, u.facing, '#ffe9a8', 2.3, 0.26)
-        ring(t.x, t.z, '#ffe9a8', 0.2, 1.8, 0.3)
+        // 重擊：大刀光 + 衝擊波（有特效資料時由 skillFx 的時間軸畫）
+        if (!hasFx(skillId)) {
+          slash(u.x, u.z, u.facing, '#ffe9a8', 2.3, 0.26)
+          ring(t.x, t.z, '#ffe9a8', 0.2, 1.8, 0.3)
+        }
         if (audible(u)) sfx.slash()
         damage(u, t, e.power * mul, true)
         if (e.stun && t.alive) {
           t.stun = Math.max(t.stun, e.stun)
           addFloater(t, '暈眩', '#ffe27a', false, 1.5)
-          burst(t.x, 1, t.z, '#ffe27a', 10, 2.5, { up: 2, gravity: 2, life: 0.7 })
+          if (!hasFx(skillId)) burst(t.x, 1, t.z, '#ffe27a', 10, 2.5, { up: 2, gravity: 2, life: 0.7 })
         }
       }
       break
     case 'taunt':
-      // 嘲諷：紅色衝擊波擴散到作用範圍
-      ring(u.x, u.z, '#ff5a5a', 0.5, e.radius, 0.5)
-      ring(u.x, u.z, '#ffb0b0', 0.3, e.radius * 0.6, 0.35)
-      shake(0.12)
+      // 嘲諷：紅色衝擊波擴散到作用範圍（挑釁、守護壁壘的特效由時間軸畫）
+      if (!hasFx(skillId)) {
+        ring(u.x, u.z, '#ff5a5a', 0.5, e.radius, 0.5)
+        ring(u.x, u.z, '#ffb0b0', 0.3, e.radius * 0.6, 0.35)
+        shake(0.12)
+      }
       if (audible(u)) sfx.taunt()
       for (const en of enemies()) {
         // 只拉已經在戰鬥中的怪，不把旁邊營地還沒開打的怪拉過來
@@ -370,7 +385,8 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
         en.tauntTime = e.duration
         en.ai.returning = false
         addFloater(en, '!', '#ff5a5a', true, 1.3)
-        burst(en.x, 0.9, en.z, '#ff5a5a', 6, 2, { up: 2.5, gravity: 4 })
+        if (hasFx('taunt:mark')) playFx('taunt:mark', u, en)
+        else burst(en.x, 0.9, en.z, '#ff5a5a', 6, 2, { up: 2.5, gravity: 4 })
       }
       break
     case 'heal': {
@@ -396,8 +412,13 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
         break
       }
       for (const m of targets) {
-        pillar(m.x, m.z, '#8dffb0', 0.55, 2.6, 0.5)
-        heal(m, m.maxHp * e.ratio * healMul)
+        if (hasFx(`${skillId}:member`)) {
+          playFx(`${skillId}:member`, u, m)
+          heal(m, m.maxHp * e.ratio * healMul, true)
+        } else {
+          pillar(m.x, m.z, '#8dffb0', 0.55, 2.6, 0.5)
+          heal(m, m.maxHp * e.ratio * healMul)
+        }
       }
       break
     }
@@ -405,7 +426,7 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
       // 第 3 個技能是職業強化：效果量與持續時間吃技能樹加成
       for (const m of e.party ? party() : [u]) {
         const own = idx === 2 && mods
-        addBuff(m, e.stat, e.amount * (own ? 1 + mods.buffAmount : 1), e.duration + (own ? mods.buffDuration : 0))
+        addBuff(m, e.stat, e.amount * (own ? 1 + mods.buffAmount : 1), e.duration + (own ? mods.buffDuration : 0), { id: skillId, owner: u })
       }
       break
     case 'zone': {
@@ -425,12 +446,16 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
         color: e.color,
         style: e.style,
       })
-      ring(at.x, at.z, e.color, 0.3, e.radius + (mods?.radius[idx] ?? 0), 0.35)
+      // 有特效資料的範圍技能：圓陣、冰晶、落石都由 skillFx 的時間軸畫
+      const own = hasFx(skillId)
+      if (!own) ring(at.x, at.z, e.color, 0.3, e.radius + (mods?.radius[idx] ?? 0), 0.35)
       if (e.style === 'frost') {
         // 冰霜衝擊：冰晶向外炸開
-        flash(at.x, 0.6, at.z, '#dff4ff', e.radius * 1.2, 0.25)
-        burst(at.x, 0.4, at.z, '#bfe9ff', 46, 7, { up: 3, gravity: 6, size: 0.14, life: 0.7 })
-        shake(0.18)
+        if (!own) {
+          flash(at.x, 0.6, at.z, '#dff4ff', e.radius * 1.2, 0.25)
+          burst(at.x, 0.4, at.z, '#bfe9ff', 46, 7, { up: 3, gravity: 6, size: 0.14, life: 0.7 })
+          shake(0.18)
+        }
         if (audible(at)) sfx.explode()
       }
       break
@@ -443,9 +468,10 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
           later(u, 0.08 + i * e.interval, () => {
             if (!t.alive || dist(u, t) > u.range + t.radius + 1.2) return
             faceTarget(u, t)
-            slash(u.x, u.z, u.facing + (i % 2 ? 0.5 : -0.5), i % 2 ? '#c9f27a' : '#ffffff', 2, 0.2)
+            if (hasFx('double_strike:left')) playFx(i % 2 ? 'double_strike:right' : 'double_strike:left', u, t)
+            else slash(u.x, u.z, u.facing + (i % 2 ? 0.5 : -0.5), i % 2 ? '#c9f27a' : '#ffffff', 2, 0.2)
             if (audible(u)) sfx.slash()
-            damage(u, t, e.power * mul, last)
+            damage(u, t, e.power * mul, last, hasFx('double_strike:left'))
           })
         }
       }
@@ -453,9 +479,11 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
     case 'spin': {
       // 旋刃：以自己為中心一圈刀光，打中範圍內所有在戰鬥中的怪（還沒開打的怪要更靠近才算）
       const r = e.radius + (mods?.radius[idx] ?? 0)
-      for (let k = 0; k < 4; k++) slash(u.x, u.z, u.facing + (k * Math.PI) / 2, k % 2 ? '#c9f27a' : '#ffffff', r * 0.9, 0.24)
-      ring(u.x, u.z, '#c9f27a', 0.4, r, 0.35)
-      burst(u.x, 0.6, u.z, '#7fbf5a', 22, 5, { up: 2, gravity: 4, size: 0.1, life: 0.6 })
+      if (!hasFx(skillId)) {
+        for (let k = 0; k < 4; k++) slash(u.x, u.z, u.facing + (k * Math.PI) / 2, k % 2 ? '#c9f27a' : '#ffffff', r * 0.9, 0.24)
+        ring(u.x, u.z, '#c9f27a', 0.4, r, 0.35)
+        burst(u.x, 0.6, u.z, '#7fbf5a', 22, 5, { up: 2, gravity: 4, size: 0.1, life: 0.6 })
+      }
       if (audible(u)) sfx.slash()
       for (const en of enemies()) {
         const reach = en.targetId === null ? r * 0.5 : r + en.radius
@@ -468,12 +496,15 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
         // 毒性擴散：丟出毒藥瓶，落地後讓周圍的怪中毒
         const r = e.radius + (mods?.radius[idx] ?? 0)
         const perSec = atkOf(u) * e.dps * mul
-        spawnProjectile(u, t, 0.5 * mul, 0.1, false, 0, true)
+        spawnProjectile(u, t, 0.5 * mul, 0.1, false, 0, true, hasFx(skillId) ? skillId : undefined)
         later(u, e.delay, () => {
           const at = { x: t.x, z: t.z }
-          ring(at.x, at.z, POISON, 0.3, r, 0.45)
-          burst(at.x, 0.5, at.z, POISON, 30, 4.5, { up: 3, gravity: 4, size: 0.13, life: 0.8 })
-          flash(at.x, 0.6, at.z, '#d8ffb0', r, 0.2)
+          if (hasFx('toxic_spread:land')) playFx('toxic_spread:land', u, at, r)
+          else {
+            ring(at.x, at.z, POISON, 0.3, r, 0.45)
+            burst(at.x, 0.5, at.z, POISON, 30, 4.5, { up: 3, gravity: 4, size: 0.13, life: 0.8 })
+            flash(at.x, 0.6, at.z, '#d8ffb0', r, 0.2)
+          }
           if (audible(at)) sfx.explode()
           for (const en of enemies()) {
             const reach = en.targetId === null && en !== t ? r * 0.5 : r + en.radius
@@ -487,8 +518,10 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
         // 瞬閃：躍起消失（無敵），落在目標身邊，對落點周圍重擊並暈眩
         const r = e.radius + (mods?.radius[idx] ?? 0)
         u.invuln = Math.max(u.invuln, 0.6)
-        for (let k = 0; k < 14; k++) emit(u.x, 0.3 + k * 0.35, u.z, k % 2 ? '#c9f27a' : '#2f4a3a', { vy: 9, life: 0.25, size: 0.18, streak: true })
-        burst(u.x, 0.4, u.z, '#3f6b4f', 18, 4, { up: 6, gravity: 3, size: 0.12, life: 0.5 })
+        if (!hasFx(skillId)) {
+          for (let k = 0; k < 14; k++) emit(u.x, 0.3 + k * 0.35, u.z, k % 2 ? '#c9f27a' : '#2f4a3a', { vy: 9, life: 0.25, size: 0.18, streak: true })
+          burst(u.x, 0.4, u.z, '#3f6b4f', 18, 4, { up: 6, gravity: 3, size: 0.12, life: 0.5 })
+        }
         later(u, 0.32, () => {
           if (!t.alive) return
           // 落點：目標與施放者之間、貼著目標
@@ -508,11 +541,14 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
           }
           faceTarget(u, t)
           u.attackAnim = 1
-          for (let k = 0; k < 12; k++) emit(p.x + (Math.random() - 0.5) * 0.4, 6 - k * 0.45, p.z + (Math.random() - 0.5) * 0.4, '#e9ffd0', { vy: -26, life: 0.22, size: 0.16, streak: true })
-          flash(t.x, 0.7, t.z, '#ffffff', r * 1.2, 0.25)
-          ring(t.x, t.z, '#c9f27a', 0.3, r, 0.45)
-          ring(t.x, t.z, '#ffffff', 0.2, r * 0.6, 0.3)
-          burst(t.x, 0.4, t.z, '#c9f27a', 34, 7, { up: 5, gravity: 10, size: 0.13, life: 0.7 })
+          if (hasFx('shadow_blink:land')) playFx('shadow_blink:land', u, t, r)
+          else {
+            for (let k = 0; k < 12; k++) emit(p.x + (Math.random() - 0.5) * 0.4, 6 - k * 0.45, p.z + (Math.random() - 0.5) * 0.4, '#e9ffd0', { vy: -26, life: 0.22, size: 0.16, streak: true })
+            flash(t.x, 0.7, t.z, '#ffffff', r * 1.2, 0.25)
+            ring(t.x, t.z, '#c9f27a', 0.3, r, 0.45)
+            ring(t.x, t.z, '#ffffff', 0.2, r * 0.6, 0.3)
+            burst(t.x, 0.4, t.z, '#c9f27a', 34, 7, { up: 5, gravity: 10, size: 0.13, life: 0.7 })
+          }
           shake(u.kind === 'hero' ? 0.4 : 0.2)
           combat.hitStop = Math.max(combat.hitStop, 0.08)
           if (audible(u)) sfx.explode()
@@ -543,8 +579,11 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
           dps: atkOf(u) * e.dps * mul,
           duration: e.duration,
         })
-        ring(t.x, t.z, POISON, 0.3, r, 0.6)
-        burst(t.x, 0.2, t.z, '#b07ad8', 16, 3, { up: 3, gravity: 3, size: 0.1, life: 0.7 })
+        if (hasFx('spore_bomb:grow')) playFx('spore_bomb:grow', u, t, r)
+        else {
+          ring(t.x, t.z, POISON, 0.3, r, 0.6)
+          burst(t.x, 0.2, t.z, '#b07ad8', 16, 3, { up: 3, gravity: 3, size: 0.1, life: 0.7 })
+        }
       }
       break
   }
@@ -553,11 +592,14 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
 /** 毒孢子爆炸：範圍傷害＋中毒 */
 export function sporeBurst(s: Spore) {
   const u = s.owner
-  flash(s.x, 0.9, s.z, '#e6c8ff', s.radius * 1.3, 0.3)
-  ring(s.x, s.z, '#b07ad8', 0.4, s.radius, 0.5)
-  ring(s.x, s.z, POISON, 0.3, s.radius * 1.15, 0.7)
-  burst(s.x, 0.9, s.z, '#b07ad8', 40, 7, { up: 6, gravity: 6, size: 0.16, life: 0.9 })
-  burst(s.x, 0.6, s.z, POISON, 30, 5, { up: 3, gravity: 2, size: 0.14, life: 1.1 })
+  if (hasFx('spore_bomb:burst')) cueAt('spore_bomb:burst', 'sporeBurst', s.x, s.z, s.radius)
+  else {
+    flash(s.x, 0.9, s.z, '#e6c8ff', s.radius * 1.3, 0.3)
+    ring(s.x, s.z, '#b07ad8', 0.4, s.radius, 0.5)
+    ring(s.x, s.z, POISON, 0.3, s.radius * 1.15, 0.7)
+    burst(s.x, 0.9, s.z, '#b07ad8', 40, 7, { up: 6, gravity: 6, size: 0.16, life: 0.9 })
+    burst(s.x, 0.6, s.z, POISON, 30, 5, { up: 3, gravity: 2, size: 0.14, life: 1.1 })
+  }
   shake(0.3)
   if (audible(s)) sfx.explode()
   for (const en of enemies()) {
@@ -594,12 +636,17 @@ export function castSkill(u: Unit, idx: number): CastResult {
   addFloater(u, sk.name, sk.ultimate ? '#ffcf4a' : '#bfe9ff', !!sk.ultimate, 2.1)
 
   // 施法特效：腳下光環；必殺技再加光柱、粒子與震動
+  // 有特效資料的技能（skillFx.ts）由時間軸畫施法、集氣與範圍；其餘用通用的腳下光環
+  const own = hasFx(sk.id)
+  if (own) playFx(sk.id, u, t ?? null, fxRadius(sk, u, idx))
   const color = attackColor(u)
-  ring(u.x, u.z, color, 0.3, sk.ultimate ? 2.6 : 1.5, sk.ultimate ? 0.55 : 0.35)
+  if (!own) ring(u.x, u.z, color, 0.3, sk.ultimate ? 2.6 : 1.5, sk.ultimate ? 0.55 : 0.35)
   if (sk.ultimate) {
-    pillar(u.x, u.z, '#ffe9a8', 1, 6, 0.8)
-    ring(u.x, u.z, '#ffffff', 0.2, 3.6, 0.7)
-    burst(u.x, 0.3, u.z, '#ffe9a8', 30, 4.5, { up: 6, gravity: 5, size: 0.11, life: 0.9 })
+    if (!own) {
+      pillar(u.x, u.z, '#ffe9a8', 1, 6, 0.8)
+      ring(u.x, u.z, '#ffffff', 0.2, 3.6, 0.7)
+      burst(u.x, 0.3, u.z, '#ffe9a8', 30, 4.5, { up: 6, gravity: 5, size: 0.11, life: 0.9 })
+    }
     shake(u.kind === 'hero' ? 0.3 : 0.14)
     if (audible(u)) sfx.ultimate()
   } else if (audible(u)) sfx.cast()

@@ -10,6 +10,7 @@ import { ARROW_LENGTH, ARROW_URL } from '../data/weaponModels'
 import { ENEMY_SLOTS, FLOATER_POOL, activeCompanions, allyId, combat, enemyAt, hero, unitById } from '../game/combat/state'
 import { updateCombat } from '../game/combat/sim'
 import { gearLook } from '../game/gear'
+import { fxDrawsBody } from '../skills/skillFx'
 import { runtime } from '../game/runtime'
 import { useGame } from '../game/store'
 import { CharacterModel } from './characters/CharacterModel'
@@ -235,7 +236,7 @@ function Projectiles({ arrow }: { arrow?: THREE.Object3D }) {
       if (!m) continue
       const p = list[i]
       // 火球的本體由技能特效系統（SkillVfx）畫
-      const shown = !!p && p.delay <= 0 && p.vfx !== 'mage_fireball'
+      const shown = !!p && p.delay <= 0 && !fxDrawsBody(p.vfx)
       const a = arrows[i]
       const isArrow = shown && p.owner.classId === 'archer'
       if (a) a.visible = isArrow

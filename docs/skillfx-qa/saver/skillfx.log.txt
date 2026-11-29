@@ -1,0 +1,89 @@
+✔ [knight_0] 施放成功 ok
+✔ [knight_0] 有播新特效（2 個片段） shield_bash/slash shield_bash/bashImpact
+✔ [knight_0] 粒子沒有超過預算、沒有被丟掉 {"soft":1,"add":20,"dropped":0,"budget":[600,360]}
+✔ [knight_0] 照常造成傷害 99999 → 99984
+✔ [knight_1] 施放成功 ok
+✔ [knight_1] 有播新特效（4 個片段） taunt/tauntWave taunt:mark/tauntMark
+✔ [knight_1] 粒子沒有超過預算、沒有被丟掉 {"soft":4,"add":24,"dropped":0,"budget":[600,360]}
+✔ [knight_1] 嘲諷照常生效 taunted=3
+✔ [knight_2] 施放成功 ok
+✔ [knight_2] 有播新特效（4 個片段） iron_will/castCircle iron_will/charge iron_will:member/auraRise iron_will:member/shieldUp
+✔ [knight_2] 粒子沒有超過預算、沒有被丟掉 {"soft":15,"add":17,"dropped":0,"budget":[600,360]}
+✔ [knight_2] 增益照常生效（def） [["def"]]
+✔ [knight_3] 施放成功 ok
+✔ [knight_3] 有播新特效（8 個片段） guardian_wall/castCircle guardian_wall/ultBurst taunt:mark/tauntMark guardian_wall/guardianDome guardian_wall:member/shieldUp guardian_wall:member/auraRise
+✔ [knight_3] 粒子沒有超過預算、沒有被丟掉 {"soft":20,"add":35,"dropped":0,"budget":[600,360]}
+✔ [knight_3] 增益照常生效（guard） [["def","guard"]]
+✔ [archer_0] 施放成功 ok
+✔ [archer_0] 有播新特效（6 個片段） rapid_shot/muzzle rapid_shot/hitSpark
+✔ [archer_0] 粒子沒有超過預算、沒有被丟掉 {"soft":10,"add":23,"dropped":0,"budget":[600,360]}
+✔ [archer_0] 照常造成傷害 99999 → 99964
+✔ [archer_1] 施放成功 ok
+✔ [archer_1] 有播新特效（3 個片段） pierce_arrow/charge pierce_arrow/pierceFlash pierce_arrow/hitSpark
+✔ [archer_1] 粒子沒有超過預算、沒有被丟掉 {"soft":4,"add":14,"dropped":0,"budget":[600,360]}
+✔ [archer_1] 照常造成傷害 99999 → 99969
+✔ [archer_2] 施放成功 ok
+✔ [archer_2] 有播新特效（5 個片段） wind_stance/castCircle wind_stance/charge wind_stance:member/auraRise wind_stance:member/streakUp wind_stance:member/speedLines
+✔ [archer_2] 粒子沒有超過預算、沒有被丟掉 {"soft":14,"add":20,"dropped":0,"budget":[600,360]}
+✔ [archer_2] 增益照常生效（atkSpeed） [["atkSpeed"]]
+✔ [archer_3] 施放成功 ok
+✔ [archer_3] 有播新特效（11 個片段） arrow_rain/castCircle arrow_rain/charge arrow_rain/ultBurst arrow_rain/arrowRainCall arrow_rain:pulse/volleyHit
+✔ [archer_3] 粒子沒有超過預算、沒有被丟掉 {"soft":6,"add":43,"dropped":0,"budget":[600,360]}
+✔ [archer_3] 照常造成傷害 99999 → 99941
+✔ [mage_1] 施放成功 ok
+✔ [mage_1] 有播新特效（3 個片段） frost_blast/castCircle frost_blast/charge frost_blast/frostBurst
+✔ [mage_1] 粒子沒有超過預算、沒有被丟掉 {"soft":30,"add":9,"dropped":0,"budget":[600,360]}
+✔ [mage_1] 照常造成傷害 99999 → 99978
+✔ [mage_2] 施放成功 ok
+✔ [mage_2] 有播新特效（5 個片段） mana_awaken/castCircle mana_awaken/charge mana_awaken:member/auraRise mana_awaken:member/streakUp mana_awaken:member/critGlint
+✔ [mage_2] 粒子沒有超過預算、沒有被丟掉 {"soft":15,"add":21,"dropped":0,"budget":[600,360]}
+✔ [mage_2] 增益照常生效（atk） [["atk"]]
+✔ [mage_3] 施放成功 ok
+✔ [mage_3] 有播新特效（12 個片段） meteor_storm/castCircle meteor_storm/charge meteor_storm/ultBurst meteor_storm:fall/meteorFall meteor_storm/meteorCall meteor_storm:impact/meteorImpact
+✔ [mage_3] 粒子沒有超過預算、沒有被丟掉 {"soft":47,"add":51,"dropped":0,"budget":[600,360]}
+✔ [mage_3] 照常造成傷害 99999 → 99767
+✔ [cleric_0] 施放成功 ok
+✔ [cleric_0] 有播新特效（4 個片段） holy_light/castCircle holy_light/charge holy_light/muzzle holy_light/holyImpact
+✔ [cleric_0] 粒子沒有超過預算、沒有被丟掉 {"soft":9,"add":17,"dropped":0,"budget":[600,360]}
+✔ [cleric_0] 照常造成傷害 99999 → 99976
+✔ [cleric_2] 施放成功 ok
+✔ [cleric_2] 有播新特效（4 個片段） life_blessing/castCircle life_blessing/charge life_blessing:member/auraRise life_blessing:member/healPillar
+✔ [cleric_2] 粒子沒有超過預算、沒有被丟掉 {"soft":27,"add":9,"dropped":0,"budget":[600,360]}
+✔ [cleric_2] 增益照常生效（maxHp） [["maxHp"]]
+✔ [cleric_3] 施放成功 ok
+✔ [cleric_3] 有播新特效（7 個片段） sacred_domain/castCircle sacred_domain/ultBurst sacred_domain/holyDomain sacred_domain:pulse/holyPulse
+✔ [cleric_3] 粒子沒有超過預算、沒有被丟掉 {"soft":6,"add":33,"dropped":0,"budget":[600,360]}
+✔ [cleric_3] 範圍技能照常生效 99999 → 99969
+✔ [assassin_0] 施放成功 ok
+✔ [assassin_0] 有播新特效（14 個片段） double_strike/castCircle double_strike:left/slashSide double_strike:left/hitSpark double_strike:right/slashSideR double_strike:right/hitSpark shadow_blink/ultBurst
+✔ [assassin_0] 粒子沒有超過預算、沒有被丟掉 {"soft":24,"add":38,"dropped":0,"budget":[600,360]}
+✔ [assassin_0] 照常造成傷害 99999 → 99920
+✔ [assassin_1] 施放成功 ok
+✔ [assassin_1] 有播新特效（8 個片段） blade_spin/spinSlash shadow_blink/ultBurst shadow_blink/shadowVanish shadow_blink:land/shadowLand double_strike/castCircle double_strike:left/slashSide
+✔ [assassin_1] 粒子沒有超過預算、沒有被丟掉 {"soft":13,"add":38,"dropped":0,"budget":[600,360]}
+✔ [assassin_1] 照常造成傷害 99999 → 99868
+✔ [assassin_2] 施放成功 ok
+✔ [assassin_2] 有播新特效（10 個片段） shadow_heart/castCircle shadow_heart/charge shadow_heart:member/auraRise shadow_heart:member/critGlint shadow_blink/ultBurst shadow_blink/shadowVanish
+✔ [assassin_2] 粒子沒有超過預算、沒有被丟掉 {"soft":24,"add":38,"dropped":0,"budget":[600,360]}
+✔ [assassin_2] 增益照常生效（crit） [["crit"],["crit"]]
+✔ [assassin_3] 施放成功 ok
+✔ [assassin_3] 有播新特效（8 個片段） shadow_blink/ultBurst shadow_blink/shadowVanish shadow_blink:land/shadowLand blade_spin/spinSlash double_strike/castCircle double_strike:left/slashSide
+✔ [assassin_3] 粒子沒有超過預算、沒有被丟掉 {"soft":13,"add":38,"dropped":0,"budget":[600,360]}
+✔ [assassin_3] 照常造成傷害 99999 → 99868
+✔ [apothecary_0] 施放成功 ok
+✔ [apothecary_0] 有播新特效（12 個片段） toxic_spread/castCircle toxic_spread/muzzle toxic_spread/hitSpark toxic_spread:land/poisonCloud healing_potion/castCircle healing_potion/charge
+✔ [apothecary_0] 粒子沒有超過預算、沒有被丟掉 {"soft":32,"add":32,"dropped":0,"budget":[600,360]}
+✔ [apothecary_0] 照常造成傷害 99999 → 99989
+✔ [apothecary_1] 施放成功 ok
+✔ [apothecary_1] 有播新特效（12 個片段） healing_potion/castCircle healing_potion/charge healing_potion:member/healPillar healing_potion:member/healBurst spore_bomb/castCircle spore_bomb/charge
+✔ [apothecary_1] 粒子沒有超過預算、沒有被丟掉 {"soft":43,"add":31,"dropped":0,"budget":[600,360]}
+✔ [apothecary_1] 照常治療 [95,36]
+✔ [apothecary_2] 施放成功 ok
+✔ [apothecary_2] 有播新特效（14 個片段） swift_draught/castCircle swift_draught/charge swift_draught:member/auraRise swift_draught:member/speedLines healing_potion/castCircle healing_potion/charge
+✔ [apothecary_2] 粒子沒有超過預算、沒有被丟掉 {"soft":22,"add":34,"dropped":0,"budget":[600,360]}
+✔ [apothecary_2] 增益照常生效（moveSpeed） [["moveSpeed"],["moveSpeed"]]
+✔ [apothecary_3] 施放成功 ok
+✔ [apothecary_3] 有播新特效（9 個片段） spore_bomb/castCircle spore_bomb/charge spore_bomb/ultBurst spore_bomb:grow/sporeGrow healing_potion/castCircle healing_potion/charge
+✔ [apothecary_3] 粒子沒有超過預算、沒有被丟掉 {"soft":51,"add":31,"dropped":0,"budget":[600,360]}
+✔ [apothecary_3] 照常造成傷害 99999 → 99959
+✔ 主控台沒有錯誤 

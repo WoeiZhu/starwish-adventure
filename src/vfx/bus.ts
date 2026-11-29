@@ -10,6 +10,8 @@ export interface CueRequest {
   y: number
   z: number
   facing: number
+  /** 作用半徑覆寫 */
+  r?: number
 }
 
 const MAX = 128

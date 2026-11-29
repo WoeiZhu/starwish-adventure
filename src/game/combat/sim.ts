@@ -15,7 +15,8 @@ import { AI } from '../../world/config'
 import { BUFF_COLOR, basicAttack, castSkill, damage, enemyShot, faceTarget, hasBuff, heal, moveMul, sporeBurst, tickPoison } from './actions'
 import { burst, emit, flash, pillar, ring, shake, updateFx } from './fx'
 import { updateDrops } from './rewards'
-import { playImpact, updateSkillRuns } from './skillRunner'
+import { cueAt, playImpact, updateSkillRuns } from './skillRunner'
+import { hasFx } from '../../skills/skillFx'
 import { areaBossUnlocked } from '../story'
 import {
   FORMATION,
@@ -855,24 +856,44 @@ function zoneAmbient(z: Zone, dt: number) {
 }
 
 /** 每次生效時的脈衝：隕石砸落爆炸、箭雨濺起、聖域光環 */
+function meteorSpot(z: Zone) {
+  const a = Math.random() * Math.PI * 2
+  const r = Math.random() * z.radius * 0.6
+  return { x: z.x + Math.cos(a) * r, z: z.z + Math.sin(a) * r }
+}
+
+/** 隕石在下一次脈衝前 0.2 秒先從天上落下，砸到的瞬間剛好是傷害判定的時候 */
+function meteorWarn(z: Zone) {
+  if (z.style !== 'meteor' || z.warned || z.tickTimer > 0.2 || !hasFx('meteor_storm:fall')) return
+  const m = meteorSpot(z)
+  z.warned = true
+  z.px = m.x
+  z.pz = m.z
+  cueAt('meteor_storm:fall', 'meteorFall', m.x, m.z, undefined, 0)
+}
+
 function zonePulse(z: Zone) {
   if (z.style === 'meteor') {
-    const a = Math.random() * Math.PI * 2
-    const r = Math.random() * z.radius * 0.6
-    const x = z.x + Math.cos(a) * r
-    const zz = z.z + Math.sin(a) * r
-    for (let i = 0; i < 10; i++) emit(x + i * 0.12, 0.6 + i * 0.5, zz, i % 2 ? '#ff7a3c' : '#ffd08a', { life: 0.25, size: 0.3 - i * 0.02, streak: true })
-    flash(x, 0.7, zz, '#ffd08a', 3.2, 0.26)
-    ring(x, zz, '#ff7a3c', 0.4, z.radius * 0.8, 0.4)
-    burst(x, 0.4, zz, '#ff7a3c', 30, 7.5, { up: 6, gravity: 12, size: 0.16, life: 0.7 })
-    burst(x, 0.4, zz, '#5a4a42', 10, 4, { up: 5, gravity: 14, size: 0.12, life: 0.8 })
+    const m = z.warned && z.px !== undefined && z.pz !== undefined ? { x: z.px, z: z.pz } : meteorSpot(z)
+    z.warned = false
+    if (hasFx('meteor_storm:impact')) cueAt('meteor_storm:impact', 'meteorImpact', m.x, m.z, z.radius)
+    else {
+      const { x, z: zz } = m
+      for (let i = 0; i < 10; i++) emit(x + i * 0.12, 0.6 + i * 0.5, zz, i % 2 ? '#ff7a3c' : '#ffd08a', { life: 0.25, size: 0.3 - i * 0.02, streak: true })
+      flash(x, 0.7, zz, '#ffd08a', 3.2, 0.26)
+      ring(x, zz, '#ff7a3c', 0.4, z.radius * 0.8, 0.4)
+      burst(x, 0.4, zz, '#ff7a3c', 30, 7.5, { up: 6, gravity: 12, size: 0.16, life: 0.7 })
+      burst(x, 0.4, zz, '#5a4a42', 10, 4, { up: 5, gravity: 14, size: 0.12, life: 0.8 })
+    }
     shake(0.38)
     sfx.explode()
   } else if (z.style === 'rain') {
-    ring(z.x, z.z, z.color, z.radius * 0.5, z.radius, 0.3)
+    if (hasFx('arrow_rain:pulse')) cueAt('arrow_rain:pulse', 'volleyHit', z.x, z.z, z.radius)
+    else ring(z.x, z.z, z.color, z.radius * 0.5, z.radius, 0.3)
     sfx.shoot(false)
   } else if (z.style === 'holy') {
-    ring(z.x, z.z, z.color, 0.4, z.radius, 0.5)
+    if (hasFx('sacred_domain:pulse')) cueAt('sacred_domain:pulse', 'holyPulse', z.x, z.z, z.radius)
+    else ring(z.x, z.z, z.color, 0.4, z.radius, 0.5)
   }
 }
 
@@ -886,6 +907,7 @@ function updateZones(dt: number) {
     z.time += dt
     z.tickTimer -= dt
     zoneAmbient(z, dt)
+    meteorWarn(z)
     if (z.tickTimer <= 0) {
       z.tickTimer += z.tick
       zonePulse(z)

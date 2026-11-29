@@ -4,7 +4,6 @@ import type { Species } from '../../data/enemies'
 import type { Item } from '../../data/items'
 import type { Vec2 } from '../../data/world'
 import type { SkillMods } from '../progress'
-import type { DemoSkillId } from '../../skills/demoSkills'
 
 export type Team = 'party' | 'enemy'
 export type UnitKind = 'hero' | 'ally' | 'slime'
@@ -144,8 +143,8 @@ export interface Projectile {
   hit: string[]
   color: string
   big: boolean
-  /** 由技能特效系統畫拖尾與命中反應（demoSkills.ts 的技能 id） */
-  vfx?: DemoSkillId
+  /** 由技能特效系統畫拖尾與命中反應（特效 id：demoSkills.ts 或 skillFx.ts） */
+  vfx?: string
 }
 
 export interface Zone {
@@ -162,6 +161,10 @@ export interface Zone {
   slow: number
   color: string
   style: ZoneStyle
+  /** 隕石：下一顆的落點，先落下的特效已經放出（warned） */
+  warned?: boolean
+  px?: number
+  pz?: number
 }
 
 /** 藥師的毒孢子：地上長出的大蘑菇，time 到 delay 時爆炸 */

@@ -12,6 +12,7 @@ import { CombatLayer } from './CombatLayer'
 import { Interactables } from './Interactables'
 import { MoveMarker, Player } from './Player'
 import { SkillVfx, skillVfxRef } from './SkillVfx'
+import { vfxBus } from '../vfx/bus'
 import { Enemy } from './Enemy'
 import { Town } from './Town'
 import { TownVistaFrame } from './town2/TownMaps'
@@ -77,7 +78,7 @@ function DevHooks() {
   useEffect(() => {
     if (!import.meta.env.DEV) return
     const sw = (window as unknown as { __sw?: Record<string, unknown> }).__sw
-    if (sw) Object.assign(sw, { gl, scene, vfx: skillVfxRef })
+    if (sw) Object.assign(sw, { gl, scene, vfx: skillVfxRef, vfxBus })
   }, [gl, scene])
   return null
 }

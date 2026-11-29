@@ -6,7 +6,7 @@ import { combat } from '../game/combat/state'
 import { shake } from '../game/combat/fx'
 import type { Projectile } from '../game/combat/types'
 import { useGame } from '../game/store'
-import { DEMO_SKILLS, isDemoSkill } from '../skills/demoSkills'
+import { fxSpec } from '../skills/skillFx'
 import { vfxBus } from '../vfx/bus'
 import { CUES } from '../vfx/cues'
 import { VfxWorld, type Tracker } from '../vfx/VfxWorld'
@@ -49,9 +49,9 @@ export function SkillVfx() {
     const dt = Math.min(dtRaw, 0.05) * (combat.hitStop > 0 ? 0.25 : 1)
 
     for (const r of vfxBus.queue) {
-      const sk = isDemoSkill(r.skill) ? DEMO_SKILLS[r.skill] : null
+      const sk = fxSpec(r.skill)
       if (!sk) continue
-      CUES[r.cue]?.(world, { x: r.x, y: r.y, z: r.z, facing: r.facing, p: sk.params, shake })
+      CUES[r.cue]?.(world, { x: r.x, y: r.y, z: r.z, facing: r.facing, p: sk.params, r: r.r, shake })
     }
     vfxBus.queue.length = 0
 
@@ -59,8 +59,8 @@ export function SkillVfx() {
     const stamp = performance.now()
     for (const p of combat.projectiles) {
       if (!p.vfx || p.delay > 0) continue
-      const sk = DEMO_SKILLS[p.vfx]
-      if (!sk.projectile) continue
+      const sk = fxSpec(p.vfx)
+      if (!sk?.projectile) continue
       const entry = tracked.get(p)
       if (entry) {
         world.move(entry.tr, p.x, PROJECTILE_Y, p.z)
