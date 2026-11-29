@@ -33,8 +33,8 @@ export interface Interactable {
 const SPOTS = [EVENT_SPOTS.meadow, EVENT_SPOTS.forest, EVENT_SPOTS.ruins]
 /** 第二章的夥伴：從哪一步開始出現、在哪裡、事件怪物的標記 */
 const VALLEY_MATES: { classId: ClassId; from: StoryStep; spot: keyof typeof VALLEY_SPOTS; facing: number; tag: string; hint: string }[] = [
-  { classId: 'apothecary', from: 'c2_hunt', spot: 'herb', facing: 0.4, tag: 'ev_herb', hint: '（支線）山谷中央的蘑菇群附近，好像有人在呼救' },
-  { classId: 'assassin', from: 'c2_crystal', spot: 'shadow', facing: -0.8, tag: 'ev_shadow', hint: '（支線）山谷西側有人在追蹤月影狼群' },
+  { classId: 'apothecary', from: 'c2_hunt', spot: 'herb', facing: 0.4, tag: 'ev_herb', hint: '（新夥伴）山谷中央的蘑菇群附近有人呼救，跟著綠色箭頭走' },
+  { classId: 'assassin', from: 'c2_crystal', spot: 'shadow', facing: -0.8, tag: 'ev_shadow', hint: '（新夥伴）山谷西側有人在追蹤月影狼群，跟著綠色箭頭走' },
 ]
 const SPOT_HINT = ['翠綠草原東側傳來求救聲', '西邊的迷霧森林有冒險者失蹤', '東北方的古代石環有位學者在調查']
 const POTION_PRICE = 15
@@ -293,6 +293,12 @@ function setStep(step: typeof progress.story.step, feed: string) {
   story().step = step
   addFeed(`任務更新：${feed}`, '#b8860b')
   sfx.levelUp()
+  // 第二章的新夥伴出現：明確告訴玩家去哪找
+  for (const v of VALLEY_MATES) {
+    if (v.from !== step || progress.recruited.includes(v.classId)) continue
+    addFeed(`新夥伴出現：${CLASSES[v.classId].companion}——${v.hint.replace('（新夥伴）', '')}`, '#3fbf7f')
+    useGame.getState().showToast(`新夥伴出現！${CLASSES[v.classId].companion}在山谷裡，跟著綠色箭頭去找看看`)
+  }
   useGame.getState().saveGame()
 }
 
@@ -405,6 +411,7 @@ function readStele() {
         '看這些發光的碎片……和石環祭壇是同一種力量。史萊姆王的封印碎掉之後，碎片落進了山谷。',
         '山谷的動物就是被這些星晶侵蝕，才會變得這麼兇。',
         `先把失控的月影幼狼和孢子蘑菇各打倒 ${C2_HUNT_GOAL} 隻，減弱星晶的力量，再去找侵蝕的源頭。`,
+        '……等等，山谷中央好像有人在呼救！（新夥伴就在蘑菇群附近，畫面上的綠色箭頭會帶你過去）',
       ],
       undefined,
       () => setStep('c2_hunt', `淨化山谷——打倒月影幼狼與孢子蘑菇各 ${C2_HUNT_GOAL} 隻`),
@@ -874,6 +881,19 @@ export function questTarget(): { x: number; z: number } | null {
     default:
       return null
   }
+}
+
+/** 副箭頭：已經出現、還沒加入的第二章夥伴（最近的一位）。野外才有 */
+export function sideTarget(): { x: number; z: number; name: string } | null {
+  if (inTown()) return null
+  const h = hero()
+  let best: { x: number; z: number; name: string } | null = null
+  for (const v of VALLEY_MATES) {
+    if (progress.recruited.includes(v.classId) || !storyReached(v.from)) continue
+    const p = VALLEY_SPOTS[v.spot]
+    if (!best || Math.hypot(p.x - h.x, p.z - h.z) < Math.hypot(best.x - h.x, best.z - h.z)) best = { ...p, name: CLASSES[v.classId].companion }
+  }
+  return best
 }
 
 /** HUD 任務欄的文字：主線＋（第二章）還沒加入的夥伴提示 */

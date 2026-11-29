@@ -27,6 +27,7 @@ import './menu.css'
 import './hud.css'
 import './mobile.css'
 import './menu2.css'
+import './skillbar.css'
 
 // 開發模式下把遊戲狀態掛到 window，方便在主控台檢查與自動化測試
 if (import.meta.env.DEV) {

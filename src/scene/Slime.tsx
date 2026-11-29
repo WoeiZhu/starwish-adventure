@@ -70,6 +70,7 @@ export function Slime({ slot }: { slot: number }) {
     // 點擊怪物：鎖定並自動走到攻擊距離
     hero().targetId = u.id
     runtime.approach = true
+    runtime.chase = true
     runtime.marker.life = 0
   }
 

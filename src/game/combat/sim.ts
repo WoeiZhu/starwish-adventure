@@ -630,10 +630,18 @@ function allyAI(u: Unit, slot: number, h: Unit, engaged: Unit[], party: Unit[], 
   const d = dist(u, t) - t.radius
   if (u.ranged) {
     // 遠程：保持射程；被怪物貼身時後退，交給戰士拉怪
-    const threat = engaged.find((e) => e.targetId === u.id && dist(e, u) < 3.4)
-    if (threat) {
+    // 後退最多 0.9 秒，之後 3 秒內不再退、站定還手（不然被追著一直跑，永遠打不到）
+    u.ai.kiteCd = Math.max(0, u.ai.kiteCd - dt)
+    const threat = engaged.find((e) => e.targetId === u.id && dist(e, u) < 2.6)
+    if (!threat) u.ai.kite = 0
+    if (threat && u.ai.kiteCd <= 0) {
       const k = dist(u, threat) || 1
       moveToward(u, u.x + ((u.x - threat.x) / k) * 4.5, u.z + ((u.z - threat.z) / k) * 4.5, RUN_SPEED * 0.9, dt)
+      u.ai.kite += dt
+      if (u.ai.kite > 0.9) {
+        u.ai.kite = 0
+        u.ai.kiteCd = 3
+      }
     } else if (d > u.range * 0.85) navTo(u, t.x, t.z, RUN_SPEED * 0.95, dt)
     else u.facing = dampAngle(u.facing, Math.atan2(t.x - u.x, t.z - u.z), 10, dt)
   } else if (d > u.range * 0.75) navTo(u, t.x, t.z, RUN_SPEED, dt)
@@ -693,8 +701,13 @@ function heroUpdate(h: Unit, engaged: Unit[], dt: number) {
   // 沒有目標但被攻擊時，自動鎖定最近的怪
   if (!t) t = autoPick(engaged, h, 12)
   h.targetId = t ? t.id : null
-  if (!t) runtime.queuedSkill = null
+  if (!t) {
+    runtime.queuedSkill = null
+    runtime.chase = false
+  }
   if (!t || h.stun > 0 || runtime.dodge.time > 0) return
+  // 玩家鎖定的怪跑出射程：自動追上去（手動移動會取消）
+  if (runtime.chase && !runtime.approach && !inSafeZone(h.x, h.z) && dist(h, t) - t.radius > h.range) runtime.approach = true
   // 先前因距離不夠而排隊的技能：進入射程就放
   if (runtime.queuedSkill !== null) {
     const sk = CLASSES[h.classId!].skills[runtime.queuedSkill]
@@ -749,6 +762,9 @@ export function cycleTarget() {
   if (!list.length) return useGame.getState().showToast('附近沒有怪物')
   const i = list.findIndex((u) => u.id === h.targetId)
   h.targetId = list[(i + 1) % list.length].id
+  runtime.chase = true
+  runtime.approach = true
+  runtime.queuedSkill = null
 }
 
 function updateProjectiles(dt: number) {

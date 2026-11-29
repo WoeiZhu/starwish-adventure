@@ -118,6 +118,7 @@ export function Player() {
       // 手動輸入優先：取消點擊自動移動與自動接近
       runtime.path = null
       runtime.approach = false
+      runtime.chase = false
       runtime.queuedSkill = null
       runtime.marker.life = Math.min(runtime.marker.life, 0.25)
       want = axis.run ? RUN_SPEED : WALK_SPEED

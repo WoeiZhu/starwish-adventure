@@ -122,6 +122,9 @@ export interface Unit {
     wx: number
     wz: number
     returning: boolean
+    /** 遠程隊友後退：這一輪已退了幾秒、以及還要等幾秒才能再退（避免一直逃、不還手） */
+    kite: number
+    kiteCd: number
   }
 }
 

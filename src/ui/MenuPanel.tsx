@@ -6,6 +6,7 @@ import { BagTab } from './menu/BagTab'
 import { MapTab } from './menu/MapTab'
 import { Avatar } from './menu/icons'
 import { CLASSES, MAX_ACTIVE, MAX_LEVEL, type ClassId } from '../data/classes'
+import { Glyph, isAttackSkill, skillGlyph, skillKind, skillLines } from './skillInfo'
 import { QUALITIES, SLOTS, SLOT_NAME, describeStats, type Item } from '../data/items'
 import { BRANCH_NAMES, TREES, nodeText, type TreeNode } from '../data/skilltree'
 import { activeCompanions, combat, refreshParty, setActiveCompanions } from '../game/combat/state'
@@ -138,11 +139,23 @@ function PartyTab({ classId, onChange }: { classId: ClassId; onChange: () => voi
         <h3>技能</h3>
         {c.skills.map((sk, i) => (
           <div key={sk.id} className="skill-row">
-            <kbd>{i + 1}</kbd> {sk.name}
-            <span className="muted">
-              　MP {sk.mp} · 冷卻 {Math.round(Math.max(1, sk.cooldown * 0.3, sk.cooldown - s.mods.cooldown[i]) * 10) / 10} 秒
-              {s.mods.power[i] > 1 ? ` · 威力 +${Math.round((s.mods.power[i] - 1) * 100)}%` : ''}
+            <span className={'skill-ico g-' + skillGlyph(sk) + (isAttackSkill(sk) ? ' atk' : ' sup')}>
+              <Glyph kind={skillGlyph(sk)} />
             </span>
+            <div className="skill-body">
+              <div>
+                <kbd>{i + 1}</kbd> {sk.name} <em className="skill-kind">{skillKind(sk)}</em>
+                <span className="muted">
+                  　MP {sk.mp} · 冷卻 {Math.round(Math.max(1, sk.cooldown * 0.3, sk.cooldown - s.mods.cooldown[i]) * 10) / 10} 秒
+                  {s.mods.power[i] > 1 ? ` · 威力 +${Math.round((s.mods.power[i] - 1) * 100)}%` : ''}
+                </span>
+              </div>
+              {skillLines(sk, c).map((l) => (
+                <p key={l} className="skill-desc">
+                  {l}
+                </p>
+              ))}
+            </div>
           </div>
         ))}
       </div>

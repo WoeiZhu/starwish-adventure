@@ -1,0 +1,267 @@
+/* ── 技能鍵：圓形、小一點；攻擊技能有半透明的劍，輔助技能是對應的圖案 ── */
+.hud .skillbar {
+  align-items: center;
+  gap: 7px;
+}
+.hud .skillbar button.skill {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  gap: 0;
+  border-radius: 50%;
+  border: 2px solid var(--glass-line);
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(3px);
+  overflow: visible;
+  opacity: 0.58;
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--ink);
+}
+.hud .skillbar button.skill.dodge {
+  width: 48px;
+  height: 48px;
+}
+.hud .skillbar button.skill > * {
+  position: relative;
+}
+.hud .skillbar button.skill.ready {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.88);
+  border-color: var(--pink);
+}
+.hud .skillbar button.skill.ult.ready {
+  border-color: var(--gold);
+  background: rgba(255, 246, 220, 0.92);
+  box-shadow: 0 0 8px rgba(242, 177, 52, 0.55);
+}
+.hud .skillbar button.skill.dodge.ready {
+  border-color: #9bd3ff;
+}
+.hud .skillbar button.skill.potion.ready {
+  border-color: #ff9eb5;
+}
+.hud .skillbar button.skill.target {
+  border-color: #c9a6ff;
+}
+.hud .skillbar button.skill:active {
+  transform: scale(0.94);
+}
+
+/* 圓形裁切層：圖示與冷卻遮罩都包在裡面，不會蓋到外面的按鍵提示 */
+.hud .skillbar button.skill > .skill-clip {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.skill-glyph {
+  width: 68%;
+  height: 68%;
+  color: #5b4a68;
+  opacity: 0.26;
+}
+/* 攻擊技能：灰紫色的劍；輔助技能：各自的顏色，比較鮮明一點 */
+.skill.sup .skill-glyph {
+  opacity: 0.5;
+}
+.g-heal .skill-glyph {
+  color: #2fae6e;
+}
+.g-heart .skill-glyph {
+  color: #e0587a;
+}
+.g-bolt .skill-glyph {
+  color: #e6a817;
+}
+.g-up .skill-glyph {
+  color: #e0702a;
+}
+.g-shield .skill-glyph {
+  color: #4f7fd9;
+}
+.g-crit .skill-glyph {
+  color: #c24bd0;
+}
+.g-dash .skill-glyph {
+  color: #2f9fe0;
+}
+.g-taunt .skill-glyph {
+  color: #e0702a;
+}
+.g-flask .skill-glyph {
+  color: #7a9a5c;
+}
+.g-target .skill-glyph {
+  color: #9a6ad8;
+}
+.hud .skillbar button.skill > .skill-clip > .skill-cd {
+  position: absolute !important;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(74, 59, 82, 0.34);
+}
+
+.hud .skillbar .skill kbd {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  min-width: 14px;
+  padding: 0 4px;
+  font-size: 9px;
+  line-height: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border-width: 1px;
+}
+.hud .skillbar .skill .skill-name {
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
+  margin-top: 4px;
+  overflow: visible;
+  white-space: nowrap;
+  letter-spacing: -0.4px;
+  line-height: 1;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 4px #fff;
+}
+
+/* ── 技能說明 ── */
+.skill-tip {
+  width: 270px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 12px 9px;
+  border-radius: 14px;
+  background: rgba(40, 30, 50, 0.9);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+  box-shadow: 0 4px 14px rgba(20, 10, 30, 0.45);
+  pointer-events: none;
+}
+.skill-tip .st-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.skill-tip .st-head b {
+  font-size: 14px;
+  font-weight: 900;
+}
+.skill-tip .st-head em {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  font-size: 10px;
+  font-style: normal;
+}
+.skill-tip .st-glyph {
+  width: 20px;
+  height: 20px;
+  color: #ffe9a8;
+}
+.skill-tip .st-meta {
+  margin: 1px 0 3px;
+  color: #ffe9a8;
+  font-size: 11px;
+}
+.skill-tip p {
+  margin: 2px 0 0;
+}
+
+/* ── 手機：右下角弧形排列（位置由 Hud.tsx 逐顆算好）── */
+.touch .hud .skillbar.arc {
+  position: relative;
+  display: block;
+  width: 196px;
+  height: 178px;
+  gap: 0;
+}
+.touch .hud .skillbar.arc button.skill {
+  position: absolute;
+  margin: 0;
+  font-size: 9px;
+  opacity: 0.7;
+}
+.touch .hud .skillbar.arc button.skill.ready {
+  opacity: 1;
+}
+.touch .hud .skillbar.arc button.skill.dodge {
+  font-size: 11px;
+}
+.touch .hud .skillbar .skill kbd {
+  display: none;
+}
+/* 說明卡：手機放在弧形技能鍵的左邊 */
+.touch .skill-tip {
+  position: fixed;
+  right: 212px;
+  bottom: 14px;
+  width: min(250px, 42vw);
+  z-index: 5;
+}
+
+/* ── 選單的技能列表：圖示＋說明 ── */
+.skill-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.skill-row .skill-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 2px solid #eadff0;
+  background: #fff;
+}
+.skill-row .skill-ico .skill-glyph {
+  width: 70%;
+  height: 70%;
+}
+.skill-row .skill-body {
+  min-width: 0;
+}
+.skill-row .skill-kind {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f1eaf5;
+  color: var(--ink-soft);
+  font-size: 10px;
+  font-style: normal;
+}
+.skill-row .skill-desc {
+  margin: 2px 0 0;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+/* 手機：技能鍵要壓在任務卡上面（任務卡展開時才不會擋到）；開選單時技能鍵先藏起來 */
+.touch .hud-bc {
+  z-index: 3;
+}
+.touch .hud .skillbar.under {
+  visibility: hidden;
+}
+.skill-row .skill-ico.atk .skill-glyph {
+  opacity: 0.5;
+}
+.skill-row .skill-ico.sup .skill-glyph {
+  opacity: 0.85;
+}

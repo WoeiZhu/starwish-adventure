@@ -9,7 +9,7 @@ import { AREA_BOSSES, CAMPS, HOUSES, PLAZA, RUINS, SPRING, GROVE, ROADS, distToA
 import { combat } from '../game/combat/state'
 import { progress } from '../game/progress'
 import { runtime } from '../game/runtime'
-import { interactables, questTarget } from '../game/story'
+import { interactables, questTarget, sideTarget } from '../game/story'
 
 /** 底圖涵蓋的世界範圍（比可行走範圍多一圈，河流與城門才畫得完整） */
 export const MAP = { x0: -42, z0: -77, w: 84, h: 120 }
@@ -247,10 +247,10 @@ function arrowHead(g: CanvasRenderingContext2D, x: number, y: number, ang: numbe
   g.stroke()
   g.restore()
 }
-function star(g: CanvasRenderingContext2D, x: number, y: number, r: number, pulse: number) {
+function star(g: CanvasRenderingContext2D, x: number, y: number, r: number, pulse: number, fill = '#ffd84a', line = '#7a4a00', glow = '255, 224, 120') {
   g.beginPath()
   g.arc(x, y, r * (1.5 + pulse * 0.7), 0, Math.PI * 2)
-  g.fillStyle = `rgba(255, 224, 120, ${0.32 - pulse * 0.22})`
+  g.fillStyle = `rgba(${glow}, ${0.32 - pulse * 0.22})`
   g.fill()
   g.beginPath()
   for (let i = 0; i < 10; i++) {
@@ -259,10 +259,10 @@ function star(g: CanvasRenderingContext2D, x: number, y: number, r: number, puls
     g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr)
   }
   g.closePath()
-  g.fillStyle = '#ffd84a'
+  g.fillStyle = fill
   g.fill()
   g.lineWidth = Math.max(1, r * 0.2)
-  g.strokeStyle = '#7a4a00'
+  g.strokeStyle = line
   g.lineJoin = 'round'
   g.stroke()
 }
@@ -448,6 +448,27 @@ export function drawMarkers(g: CanvasRenderingContext2D, v: MapView, o: DrawOpts
         y = v.cy + (dy / d) * R
         arrowHead(g, x, y, Math.atan2(dx, -dy), u * 1.1, '#ffd84a', '#7a4a00')
       } else star(g, x, y, u * 1.35, pulse)
+    }
+  }
+
+  // 新夥伴：綠色星星（跟任務目標的金色星星分開）
+  const st = sideTarget()
+  if (st) {
+    const pulse = (Math.sin(o.time * 4 + 1.5) + 1) / 2
+    let [x, y] = project(v, st.x, st.z)
+    if (full) {
+      star(g, x, y, u * 1.55, pulse, '#7dffb0', '#0e5a3a', '125, 255, 176')
+      label(g, st.name, x, y + u * 1.9, u * 1.4)
+    } else {
+      const dx = x - v.cx
+      const dy = y - v.cy
+      const R = W / 2 - u * 1.9
+      const d = Math.hypot(dx, dy)
+      if (d > R) {
+        x = v.cx + (dx / d) * R
+        y = v.cy + (dy / d) * R
+        arrowHead(g, x, y, Math.atan2(dx, -dy), u * 1.1, '#7dffb0', '#0e5a3a')
+      } else star(g, x, y, u * 1.35, pulse, '#7dffb0', '#0e5a3a', '125, 255, 176')
     }
   }
 

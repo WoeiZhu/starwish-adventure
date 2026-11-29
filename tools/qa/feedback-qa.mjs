@@ -288,6 +288,94 @@ await wait(200)
 const cleared = await ev(() => window.__sw.progress.bossHp.boss)
 check('擊敗 Boss 後清除血量記錄', cleared === undefined, String(cleared))
 
+// ───────────── 九、遠程隊友不一直逃、主角鎖定後自動追擊 ─────────────
+await newGame('done', 0, 22)
+const kite = await ev(async () => {
+  const sw = window.__sw
+  const hero = sw.combat.units[0]
+  hero.hp = hero.maxHp = 100000
+  const archer = sw.combat.units.find((u) => u.kind === 'ally' && u.classId === 'archer')
+  archer.hp = archer.maxHp = 100000
+  const wolf = sw.cstate.spawnEnemy({ name: '測試狼', color: '#999', species: 'wolf', x: archer.x + 1.2, z: archer.z, level: 3, tag: 'wild' })
+  wolf.hp = wolf.maxHp = 100000
+  wolf.targetId = archer.id
+  let still = 0
+  let total = 0
+  let fled = 0
+  let prev = { x: archer.x, z: archer.z }
+  for (let i = 0; i < 80; i++) {
+    await new Promise((r) => setTimeout(r, 100))
+    const d = Math.hypot(archer.x - prev.x, archer.z - prev.z)
+    prev = { x: archer.x, z: archer.z }
+    total++
+    if (d < 0.02) still++
+    fled += d
+  }
+  const dmg = wolf.maxHp - wolf.hp
+  wolf.alive = false
+  wolf.deadTime = -1e6
+  return { still, total, fled: +fled.toFixed(1), dmg }
+})
+check('遠程隊友被貼身後不會一直逃，站定還手', kite.still >= 20 && kite.dmg > 0, JSON.stringify(kite))
+
+await newGame('done', 0, 22)
+const chase = await ev(async () => {
+  const sw = window.__sw
+  const hero = sw.combat.units[0]
+  hero.hp = hero.maxHp = 100000
+  for (const u of sw.combat.units) if (u.kind === 'ally') (u.alive = false)
+  const a = sw.cstate.spawnEnemy({ name: '近怪', color: '#999', species: 'wolf', x: hero.x, z: hero.z - 6, level: 3, tag: 'wild' })
+  const b = sw.cstate.spawnEnemy({ name: '遠怪', color: '#999', species: 'wolf', x: hero.x + 10, z: hero.z - 4, level: 3, tag: 'wild' })
+  for (const e of [a, b]) { e.hp = e.maxHp = 100000; e.stun = 99 }
+  hero.targetId = a.id
+  return { a: a.id, b: b.id }
+})
+const chase2 = await ev(async () => {
+  const sw = window.__sw
+  const hero = sw.combat.units[0]
+  const [a, b] = sw.combat.units.filter((u) => u.team === 'enemy' && u.alive && u.name.endsWith('怪'))
+  hero.targetId = a.id
+  sw.sim.cycleTarget() // 近 → 遠
+  const locked = hero.targetId
+  const t = sw.combat.units.find((u) => u.id === locked)
+  const d0 = Math.hypot(t.x - hero.x, t.z - hero.z)
+  await new Promise((r) => setTimeout(r, 4000))
+  const d1 = Math.hypot(t.x - hero.x, t.z - hero.z)
+  return { switched: locked !== a.id, d0: +d0.toFixed(1), d1: +d1.toFixed(1), dmg: t.maxHp - t.hp, range: hero.range }
+})
+check('Tab 換目標後，主角自動跑過去攻擊（不用手動走）', chase2.switched && chase2.d1 < chase2.range + 1.5 && chase2.dmg > 0, JSON.stringify(chase2))
+
+// ───────────── 十、第二章新夥伴的提示 ─────────────
+await newGame('c2_scout', 0, 6)
+const side0 = await ev(() => window.__sw.story.sideTarget())
+check('第二章石碑之前：還沒有新夥伴箭頭', side0 === null, JSON.stringify(side0))
+const unlock = await ev(async () => {
+  const sw = window.__sw
+  sw.progress.story.step = 'done'
+  sw.story.interactWith('stele')
+  const g = sw.useGame
+  const lines = g.getState().dialog?.lines ?? []
+  const d = g.getState().dialog
+  // 把對話跳到最後再關閉，觸發 onEnd
+  for (let i = 0; i < 12 && g.getState().dialog; i++) g.getState().advanceDialog()
+  await new Promise((r) => setTimeout(r, 300))
+  return { hint: lines.some((l) => l.includes('綠色箭頭')), step: sw.progress.story.step, toast: g.getState().toast?.text ?? null, side: sw.story.sideTarget() }
+})
+check('調查石碑：對話提到新夥伴與綠色箭頭', unlock.hint, JSON.stringify(unlock))
+check('調查石碑後：跳出新夥伴出現的提示、副箭頭指向藥師', unlock.step === 'c2_hunt' && !!unlock.toast && unlock.toast.includes('新夥伴') && unlock.side?.name && Math.abs(unlock.side.x - 6) < 0.1, JSON.stringify(unlock))
+const arrow = await ev(async () => {
+  window.__sw.runtime.player.x = 0
+  window.__sw.runtime.player.z = 6
+  await new Promise((r) => setTimeout(r, 400))
+  const el = document.querySelector('.quest-arrow.side')
+  return el ? { hidden: el.hidden, text: el.textContent } : null
+})
+check('HUD 顯示綠色的新夥伴箭頭（含名字與距離）', !!arrow && arrow.hidden === false && /\d+ m/.test(arrow.text), JSON.stringify(arrow))
+await ev(() => window.__sw.cstate.recruitAlly('apothecary'))
+const side2 = await ev(() => { window.__sw.progress.story.step = 'c2_crystal'; return window.__sw.story.sideTarget() })
+check('藥師加入後，箭頭改指向暗殺者（山谷西側）', !!side2 && Math.abs(side2.x + 17) < 0.1, JSON.stringify(side2))
+await shot('2_new_mate_arrow')
+
 check('主控台沒有錯誤', errs.length === 0, errs.slice(0, 3).join(' | '))
 const failed = results.filter((x) => !x.ok)
 console.log(`結果：${results.length - failed.length}/${results.length} 通過`)

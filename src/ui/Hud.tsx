@@ -12,11 +12,12 @@ import { cycleTarget, heroCast } from '../game/combat/sim'
 import { expToNext, pointsLeft, progress, upgradeCount } from '../game/progress'
 import { runtime } from '../game/runtime'
 import { useGame } from '../game/store'
-import { interactNearest, questInfo, questTarget } from '../game/story'
+import { interactNearest, questInfo, questTarget, sideTarget } from '../game/story'
 import { canFullscreen, enterAppMode, isFullscreen, isStandalone, isTouch } from '../systems/mobile'
 import { musicEnabled, setMusicEnabled } from '../systems/music'
 import { MiniMap } from './MiniMap'
 import { Joystick } from './TouchControls'
+import { Glyph, isAttackSkill, skillGlyph, skillKind, skillLines, type GlyphKind } from './skillInfo'
 
 /** 手機上離開全螢幕（例如滑了返回手勢）後，顯示「全螢幕」按鈕讓玩家切回來 */
 function useFullscreen() {
@@ -40,7 +41,7 @@ const QUEST_OPEN_MS = 9000
 const pct = (value: number, max: number) => `${Math.max(0, Math.min(1, value / max)) * 100}%`
 
 /** 任務指引：箭頭指向目前任務的目標（相對於鏡頭方向），旁邊顯示距離；快到了就收起來。每幀直接改 DOM，不觸發 React 重繪 */
-function QuestArrow() {
+function QuestArrow({ side = false }: { side?: boolean }) {
   const root = useRef<HTMLDivElement>(null)
   const arrow = useRef<HTMLSpanElement>(null)
   const label = useRef<HTMLSpanElement>(null)
@@ -50,7 +51,8 @@ function QuestArrow() {
       id = requestAnimationFrame(tick)
       const el = root.current
       if (!el) return
-      const t = useGame.getState().phase === 'playing' ? questTarget() : null
+      const found = useGame.getState().phase === 'playing' ? (side ? sideTarget() : questTarget()) : null
+      const t = found
       const p = runtime.player
       const d = t ? Math.hypot(t.x - p.x, t.z - p.z) : 0
       const show = !!t && d > 7
@@ -64,13 +66,14 @@ function QuestArrow() {
       const right = Math.cos(yaw) * dx - Math.sin(yaw) * dz
       arrow.current!.style.transform = `rotate(${Math.atan2(right, fwd)}rad)`
       const m = Math.round(d)
-      if (label.current!.textContent !== m + ' m') label.current!.textContent = m + ' m'
+      const text = (side && found && 'name' in found ? (found as { name: string }).name + ' ' : '') + m + ' m'
+      if (label.current!.textContent !== text) label.current!.textContent = text
     }
     id = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(id)
   }, [])
   return (
-    <div className="quest-arrow" ref={root} hidden aria-label="任務方向">
+    <div className={side ? 'quest-arrow side' : 'quest-arrow'} ref={root} hidden aria-label={side ? '新夥伴方向' : '任務方向'}>
       <span className="qa-ring">
         <span className="qa-needle" ref={arrow}>
           ▲
@@ -79,6 +82,22 @@ function QuestArrow() {
       <span className="qa-dist" ref={label} />
     </div>
   )
+}
+
+/** 手機版技能鍵：以右下角為圓心排成兩圈弧形（外圈 4 個技能、內圈藥水與換目標、圓心是閃避） */
+const ARC_PIVOT = 30
+function arcPos(r: number, deg: number, size: number) {
+  const a = (deg * Math.PI) / 180
+  return { width: size, height: size, right: ARC_PIVOT + r * Math.cos(a) - size / 2, bottom: ARC_PIVOT + r * Math.sin(a) - size / 2 }
+}
+const SKILL_ARC = [6, 31, 56, 81]
+
+interface Tip {
+  title: string
+  tag: string
+  meta: string
+  lines: string[]
+  glyph: GlyphKind
 }
 
 export function Hud() {
@@ -105,6 +124,8 @@ export function Hud() {
   // 城鎮是安全區：隱藏戰鬥按鈕（技能、閃避、藥水、換目標），保留移動、互動與選單
   const safe = mapId !== 'overworld'
   const [menuOpen, setMenuOpen] = useState(false)
+  const [tip, setTip] = useState<Tip | null>(null)
+  const press = useRef({ timer: 0, hide: 0, fired: false })
   const [questOpen, setQuestOpen] = useState(true)
   const fullscreen = useFullscreen()
   const showFsButton = isTouch && !isStandalone && !fullscreen && canFullscreen()
@@ -144,6 +165,30 @@ export function Hud() {
     setMenuOpen(false)
     fn()
   }
+
+  // 技能說明：電腦滑鼠移上去就顯示；手機長按一下顯示（長按不會施放技能）
+  const showTip = (t: Tip) => setTip(t)
+  const hideTip = () => setTip(null)
+  const tipProps = (t: Tip) =>
+    isTouch
+      ? {
+          onPointerDown: () => {
+            window.clearTimeout(press.current.timer)
+            window.clearTimeout(press.current.hide)
+            press.current.fired = false
+            press.current.timer = window.setTimeout(() => {
+              press.current.fired = true
+              showTip(t)
+            }, 380)
+          },
+          onPointerUp: () => {
+            window.clearTimeout(press.current.timer)
+            if (press.current.fired) press.current.hide = window.setTimeout(hideTip, 3500)
+          },
+          onPointerLeave: () => window.clearTimeout(press.current.timer),
+          onPointerCancel: () => window.clearTimeout(press.current.timer),
+        }
+      : { onMouseEnter: () => showTip(t), onMouseLeave: hideTip, onFocus: () => showTip(t), onBlur: hideTip }
 
   return (
     <div className="hud">
@@ -301,6 +346,7 @@ export function Hud() {
           </button>
         )}
         {!menuOpen && <QuestArrow />}
+        {!menuOpen && <QuestArrow side />}
       </div>
 
       <div className="hud-bl">
@@ -324,51 +370,96 @@ export function Hud() {
           ) : (
             <div className="hint">{hint}</div>
           ))}
-        <div className={'skillbar' + (safe ? ' safe' : '')}>
+        {tip && !safe && (
+          <div className="skill-tip" role="tooltip">
+            <div className="st-head">
+              <Glyph kind={tip.glyph} className="st-glyph" />
+              <b>{tip.title}</b>
+              <em>{tip.tag}</em>
+            </div>
+            <div className="st-meta">{tip.meta}</div>
+            {tip.lines.map((l) => (
+              <p key={l}>{l}</p>
+            ))}
+          </div>
+        )}
+        <div className={'skillbar' + (safe ? ' safe' : '') + (isTouch ? ' arc' : '') + (isTouch && menuOpen ? ' under' : '')}>
           {!safe && cls.skills.map((sk, i) => {
             const cd = h.cooldowns[i]
             const total = skillCooldown(h, i)
             const ready = cd <= 0 && h.mp >= sk.mp && h.alive
+            const kind = skillGlyph(sk)
             return (
               <button
                 key={sk.id}
-                className={'skill' + (sk.ultimate ? ' ult' : '') + (ready ? ' ready' : '')}
-                onClick={() => heroCast(i)}
-                title={`${sk.name}（MP ${sk.mp}，冷卻 ${total} 秒）`}
+                className={'skill ' + (isAttackSkill(sk) ? 'atk' : 'sup') + ' g-' + kind + (sk.ultimate ? ' ult' : '') + (ready ? ' ready' : '')}
+                style={isTouch ? arcPos(116, SKILL_ARC[i], 46) : undefined}
+                {...tipProps({ title: sk.name, tag: skillKind(sk), meta: `MP ${sk.mp}・冷卻 ${total} 秒`, lines: skillLines(sk, cls), glyph: kind })}
+                onClick={() => {
+                  if (press.current.fired) return void (press.current.fired = false)
+                  heroCast(i)
+                }}
+                aria-label={`${sk.name}（MP ${sk.mp}，冷卻 ${total} 秒）`}
               >
-                {cd > 0 && <div className="skill-cd" style={{ height: `${Math.min(1, cd / total) * 100}%` }} />}
+                <span className="skill-clip">
+                  <Glyph kind={kind} />
+                  {cd > 0 && <i className="skill-cd" style={{ height: `${Math.min(1, cd / total) * 100}%` }} />}
+                </span>
                 <kbd>{i + 1}</kbd>
-                <span>{cd > 0 ? Math.ceil(cd) : sk.name}</span>
+                <span className="skill-name">{cd > 0 ? Math.ceil(cd) : sk.name}</span>
               </button>
             )
           })}
           {!safe && (
-          <button
-            className={'skill dodge' + (runtime.dodge.cd <= 0 ? ' ready' : '')}
-            title="閃避（短暫無敵）"
-            onClick={() => (runtime.dodge.request = true)}
-          >
-            <kbd>␣</kbd>
-            <span>閃避</span>
-          </button>
+            <button
+              className={'skill sup dodge g-dash' + (runtime.dodge.cd <= 0 ? ' ready' : '')}
+              style={isTouch ? arcPos(0, 0, 56) : undefined}
+              {...tipProps({ title: '閃避', tag: '輔助', meta: '冷卻 1.4 秒', lines: ['朝移動方向快速翻滾，翻滾期間不會受到傷害（沒按方向就朝面向）'], glyph: 'dash' })}
+              onClick={() => {
+                if (press.current.fired) return void (press.current.fired = false)
+                runtime.dodge.request = true
+              }}
+            >
+              <span className="skill-clip">
+                <Glyph kind="dash" />
+              </span>
+              <kbd>␣</kbd>
+              <span className="skill-name">閃避</span>
+            </button>
           )}
           {!safe && (
-          <button
-            className={'skill potion' + (potionReady ? ' ready' : '')}
-            title="喝藥水：回復 45% 生命，冷卻 8 秒"
-            onClick={() => {
-              const why = usePotion()
-              if (why) showToast(why)
-            }}
-          >
-            {combat.potionCd > 0 && <div className="skill-cd" style={{ height: `${(combat.potionCd / 8) * 100}%` }} />}
-            <kbd>Z</kbd>
-            <span>藥水{progress.potions}</span>
-          </button>
+            <button
+              className={'skill sup potion g-flask' + (potionReady ? ' ready' : '')}
+              style={isTouch ? arcPos(68, 22, 44) : undefined}
+              {...tipProps({ title: '藥水', tag: '輔助', meta: `冷卻 8 秒・剩 ${progress.potions} 瓶`, lines: ['喝下藥水，回復 45% 最大生命', '藥水用完要回村裡的雜貨店買'], glyph: 'flask' })}
+              onClick={() => {
+                if (press.current.fired) return void (press.current.fired = false)
+                const why = usePotion()
+                if (why) showToast(why)
+              }}
+            >
+              <span className="skill-clip">
+                <Glyph kind="flask" />
+                {combat.potionCd > 0 && <i className="skill-cd" style={{ height: `${(combat.potionCd / 8) * 100}%` }} />}
+              </span>
+              <kbd>Z</kbd>
+              <span className="skill-name">藥水{progress.potions}</span>
+            </button>
           )}
           {isTouch && !safe && (
-            <button className="skill target ready" title="切換鎖定目標" onClick={() => cycleTarget()}>
-              <span>換目標</span>
+            <button
+              className="skill sup target g-target ready"
+              style={arcPos(68, 68, 44)}
+              {...tipProps({ title: '換目標', tag: '輔助', meta: '', lines: ['切換鎖定附近的下一隻怪物，主角會自動跑過去攻擊；手動移動可以取消追擊'], glyph: 'target' })}
+              onClick={() => {
+                if (press.current.fired) return void (press.current.fired = false)
+                cycleTarget()
+              }}
+            >
+              <span className="skill-clip">
+                <Glyph kind="target" />
+              </span>
+              <span className="skill-name">換目標</span>
             </button>
           )}
         </div>

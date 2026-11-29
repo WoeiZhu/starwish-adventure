@@ -480,6 +480,13 @@
   background: rgba(255, 233, 168, 0.2);
   border: 1.5px solid #ffe9a8;
 }
+.quest-arrow.side .qa-ring {
+  background: rgba(125, 255, 176, 0.2);
+  border-color: #7dffb0;
+}
+.quest-arrow.side .qa-needle {
+  color: #7dffb0;
+}
 .qa-needle {
   display: block;
   font-size: 13px;
