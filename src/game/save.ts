@@ -12,6 +12,12 @@ import type { MapSpot } from './travel'
 
 // 存檔鍵沿用 v1 的名稱，舊存檔才找得到；格式版本記在資料裡的 version
 const SAVE_KEY = 'starwish.save.v1'
+/** 最多幾個角色（每個角色一個存檔欄位）。第 1 欄就是原本的單一存檔，舊存檔自動成為第 1 個角色 */
+export const SLOT_COUNT = 3
+/** 記著最後一次玩的是第幾欄 */
+const ACTIVE_KEY = 'starwish.slot.active'
+const slotKey = (n: number) => (n === 1 ? SAVE_KEY : `${SAVE_KEY}.s${n}`)
+let activeSlot = 1
 /**
  * 版本紀錄：
  *   1：角色、成長、背包、劇情、位置
@@ -67,6 +73,17 @@ function snapshotBossHp() {
   return { ...progress.bossHp }
 }
 
+/** 目前（最後一次玩）的存檔欄位 */
+export const getActiveSlot = () => activeSlot
+export function setActiveSlot(n: number) {
+  activeSlot = Math.max(1, Math.min(SLOT_COUNT, Math.round(n)))
+  try {
+    localStorage.setItem(ACTIVE_KEY, String(activeSlot))
+  } catch {
+    /* 略過 */
+  }
+}
+
 export function writeSave(profile: SaveProfile, pos: { x: number; z: number }, mapId: MapId, returnPortal: MapSpot | null) {
   const ret = mapId === 'overworld' ? null : returnPortal ?? { ...TOWN_PORTAL.ret }
   const outside = ret ?? pos
@@ -90,7 +107,7 @@ export function writeSave(profile: SaveProfile, pos: { x: number; z: number }, m
     unlocks: progress.unlocks,
   }
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(data))
+    localStorage.setItem(slotKey(activeSlot), JSON.stringify(data))
     return true
   } catch {
     return false // 無痕模式或空間不足時略過
@@ -100,10 +117,10 @@ export function writeSave(profile: SaveProfile, pos: { x: number; z: number }, m
 const num = (v: unknown, min: number, max: number, fallback: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback
 
-/** 讀取並檢查存檔；格式不對就當作沒有存檔 */
-export function readSave(): SaveData | null {
+/** 讀取並檢查存檔（預設讀目前這一欄）；格式不對就當作沒有存檔 */
+export function readSave(slot = activeSlot): SaveData | null {
   try {
-    const raw = localStorage.getItem(SAVE_KEY)
+    const raw = localStorage.getItem(slotKey(slot))
     if (!raw) return null
     const d = JSON.parse(raw) as Partial<SaveData>
     if (![1, 2, VERSION].includes(d.version ?? 0) || !d.profile || !d.members || !(d.profile.classId in CLASSES) || !HERO_CLASSES.includes(d.profile.classId)) return null
@@ -210,10 +227,43 @@ export function applySave(d: SaveData) {
   refreshGates(progress.unlocks)
 }
 
-export function clearSave() {
+export function clearSave(slot = activeSlot) {
   try {
-    localStorage.removeItem(SAVE_KEY)
+    localStorage.removeItem(slotKey(slot))
   } catch {
     /* 略過 */
   }
 }
+
+/** 所有有存檔的欄位 */
+export function listSaves(): { slot: number; data: SaveData }[] {
+  const out: { slot: number; data: SaveData }[] = []
+  for (let n = 1; n <= SLOT_COUNT; n++) {
+    const data = readSave(n)
+    if (data) out.push({ slot: n, data })
+  }
+  return out
+}
+
+/** 第一個還沒有存檔的欄位；全滿回傳 null */
+export function firstFreeSlot(): number | null {
+  for (let n = 1; n <= SLOT_COUNT; n++) if (!readSave(n)) return n
+  return null
+}
+
+/** 啟動時決定預設欄位：記住的那一欄有存檔就用它，否則用最近玩過的，都沒有就第 1 欄 */
+export function initActiveSlot() {
+  let want = 1
+  try {
+    want = Number(localStorage.getItem(ACTIVE_KEY)) || 1
+  } catch {
+    /* 略過 */
+  }
+  want = Math.max(1, Math.min(SLOT_COUNT, Math.round(want)))
+  if (!readSave(want)) {
+    const latest = listSaves().sort((a, b) => b.data.savedAt - a.data.savedAt)[0]
+    if (latest) want = latest.slot
+  }
+  activeSlot = want
+}
+initActiveSlot()

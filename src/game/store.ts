@@ -5,9 +5,9 @@ import type { Gender } from '../data/appearance'
 import type { MapId } from '../data/town'
 import { SPAWN, type RegionId } from '../data/world'
 import { initCombat } from './combat/state'
-import { progress, resetProgress } from './progress'
+import { resetProgress } from './progress'
 import { resetRuntime, runtime } from './runtime'
-import { applySave, readSave, writeSave, type SaveData } from './save'
+import { applySave, clearSave, firstFreeSlot, getActiveSlot, listSaves, readSave, setActiveSlot, writeSave } from './save'
 import { arriveFromSave, resetMap, travel } from './travel'
 import { isTouch } from '../systems/mobile'
 import { mapState } from '../world/maps'
@@ -95,6 +95,8 @@ export interface DialogState {
 }
 /** 標題畫面顯示用的存檔摘要 */
 export interface SaveSummary {
+  /** 第幾個角色欄位（1–3） */
+  slot: number
   name: string
   classId: ClassId
   level: number
@@ -123,7 +125,12 @@ interface GameState {
   tick: number
   /** 裝備變更時遞增，讓角色模型重新套用武器外觀 */
   gearVersion: number
+  /** 標題畫面選到的角色（最後一次玩的）；沒有存檔是 null */
   save: SaveSummary | null
+  /** 所有角色的存檔摘要（最近玩的排最前面） */
+  saves: SaveSummary[]
+  /** 目前存檔欄位（1–3）：開始新冒險與存檔都寫進這一欄 */
+  slot: number
   /** 隊伍成員變動時遞增，讓場景重新建立隊友模型 */
   partyVersion: number
   /** 剛完成的章節（顯示章節完成畫面）；0 = 不顯示 */
@@ -140,8 +147,15 @@ interface GameState {
   setQuality: (q: Quality) => void
   setMap: (id: MapId) => void
   setProfile: (p: Partial<Profile>) => void
-  startGame: () => void
+  /** 開始新冒險；沒指定欄位就寫進目前這一欄（會覆蓋），標題畫面的「創新人物」會傳空欄位 */
+  startGame: (slot?: number) => void
   continueGame: () => void
+  /** 標題畫面切換角色：換預覽的人物 */
+  selectSlot: (slot: number) => void
+  /** 刪除一個角色的存檔 */
+  deleteSlot: (slot: number) => void
+  /** 創新人物：回傳可用的空欄位（全滿是 null），並把預覽換成預設的新角色 */
+  newSlot: () => number | null
   saveGame: () => void
   backToTitle: () => void
   togglePause: () => void
@@ -166,16 +180,24 @@ interface GameState {
   closeDialog: () => void
 }
 
-const summarize = (d: SaveData | null): SaveSummary | null =>
-  d && {
-    name: d.profile.name,
-    classId: d.profile.classId,
-    level: d.members[d.profile.classId].level,
-    savedAt: d.savedAt,
-  }
+/** 所有角色的摘要，最近玩的排最前面 */
+function readSummaries(): SaveSummary[] {
+  return listSaves()
+    .map(({ slot, data: d }) => ({
+      slot,
+      name: d.profile.name,
+      classId: d.profile.classId,
+      level: d.members[d.profile.classId].level,
+      savedAt: d.savedAt,
+    }))
+    .sort((a, b) => b.savedAt - a.savedAt)
+}
+const pickSummary = (list: SaveSummary[]) => list.find((x) => x.slot === getActiveSlot()) ?? null
 
 let toastSeq = 0
-const initialProfile = loadProfile()
+// 有存檔就以最後一次玩的角色為預設（標題畫面的人物預覽、職業都跟著它）
+const initialSave = readSave()
+const initialProfile: Profile = initialSave ? { name: initialSave.profile.name, gender: initialSave.profile.gender, classId: initialSave.profile.classId } : loadProfile()
 // 標題畫面也要顯示人物與史萊姆，所以啟動時先建立一次戰鬥單位
 initCombat(initialProfile.name, initialProfile.classId)
 
@@ -201,7 +223,9 @@ export const useGame = create<GameState>()((set, get) => ({
   cameraResetTick: 0,
   tick: 0,
   gearVersion: 0,
-  save: summarize(readSave()),
+  save: pickSummary(readSummaries()),
+  saves: readSummaries(),
+  slot: getActiveSlot(),
   partyVersion: 0,
   chapterDone: 0,
   region: 'village',
@@ -239,7 +263,8 @@ export const useGame = create<GameState>()((set, get) => ({
     set({ hero: next })
   },
   /** 開始新冒險：清空成長資料（會覆蓋舊存檔） */
-  startGame: () => {
+  startGame: (slot) => {
+    if (slot) setActiveSlot(slot)
     const h = get().hero
     const hero = { ...h, name: h.name.trim() || '小星' }
     saveProfile(hero)
@@ -267,7 +292,8 @@ export const useGame = create<GameState>()((set, get) => ({
   continueGame: () => {
     const d = readSave()
     if (!d) {
-      set({ save: null })
+      const list = readSummaries()
+      set({ save: pickSummary(list), saves: list })
       return get().showToast('找不到存檔')
     }
     applySave(d)
@@ -296,8 +322,39 @@ export const useGame = create<GameState>()((set, get) => ({
     const s = get()
     if (s.phase !== 'playing') return
     if (writeSave(s.hero, runtime.player, mapState.id, travel.returnPortal)) {
-      set({ save: { name: s.hero.name, classId: s.hero.classId, level: progress.members[s.hero.classId].level, savedAt: Date.now() } })
+      const list = readSummaries()
+      set({ save: pickSummary(list), saves: list, slot: getActiveSlot() })
     }
+  },
+  selectSlot: (slot) => {
+    const d = readSave(slot)
+    if (!d) return
+    setActiveSlot(slot)
+    saveProfile(d.profile)
+    const list = readSummaries()
+    set({ hero: d.profile, save: pickSummary(list), saves: list, slot })
+  },
+  deleteSlot: (slot) => {
+    clearSave(slot)
+    if (slot === getActiveSlot()) {
+      // 刪掉的是目前這個：改選最近玩的另一個；都沒有就回到空的第 1 欄
+      const next = readSummaries()[0]
+      setActiveSlot(next ? next.slot : 1)
+    }
+    const list = readSummaries()
+    set({ save: pickSummary(list), saves: list, slot: getActiveSlot() })
+    const cur = readSave()
+    if (cur) {
+      saveProfile(cur.profile)
+      set({ hero: cur.profile })
+    }
+  },
+  newSlot: () => {
+    const free = firstFreeSlot()
+    if (free === null) return null
+    // 預覽換成預設的新角色（職業先沿用目前的，名字回到預設）
+    get().setProfile({ name: '小星' })
+    return free
   },
   backToTitle: () => {
     get().saveGame()

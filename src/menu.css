@@ -66,6 +66,92 @@ button.skill.potion.ready {
   border-color: #eadff0;
   padding: 10px;
 }
+/* 進遊戲前：歡迎回來（最後一次玩的角色、切換、創新人物） */
+.create-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.create .back-btn {
+  margin-top: 8px;
+}
+.welcome .hero-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 4px;
+  border: 2px solid #eadff0;
+  border-radius: 14px;
+  background: #fff8fb;
+}
+.welcome .hero-card .class-dot {
+  width: 34px;
+  height: 34px;
+}
+.hero-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.hero-card-name {
+  font-size: 18px;
+  color: var(--ink);
+}
+.hero-card-time {
+  font-size: 11px;
+}
+.welcome .btn-primary {
+  margin-top: 10px;
+}
+.slot-list {
+  display: grid;
+  gap: 6px;
+}
+.slot-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 2px solid #eadff0;
+  border-radius: 12px;
+  background: #fff;
+  font-weight: 800;
+  text-align: left;
+}
+.slot-chip small {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.slot-chip.on {
+  border-color: var(--pink);
+  background: #fff0f5;
+  box-shadow: 0 0 0 3px rgba(255, 143, 177, 0.25);
+}
+.welcome-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+.welcome .btn.new-char:not(:disabled) {
+  border-color: var(--pink);
+  color: var(--pink-deep);
+}
+.welcome .btn:disabled {
+  opacity: 0.5;
+}
+.welcome .btn.danger {
+  border-color: #e0626f;
+  background: #fff0f1;
+  color: #c63a49;
+}
 .menu {
   width: min(880px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
