@@ -110,6 +110,8 @@ const place = (foes, opt) =>
         }
       }
       const ally = c.units.find((u) => u.kind === 'ally')
+      // 要測「對話中」就在放怪的同一個畫面開對話：晚一個畫面，靠得近的怪就已經先鎖定了
+      if (opt.talk) sw.useGame.getState().openDialog({ speaker: '測試', lines: ['一', '二', '三'], index: 0 })
       return foes.map((f, n) => {
         const w = sw.cstate.spawnEnemy({ name: '假怪' + (n + 1), color: '#999', species: f.species ?? 'slime', x: h.x + f.dx, z: h.z + f.dz, level: 3, tag: 'wild' })
         w.hp = w.maxHp = 1e7
@@ -120,6 +122,10 @@ const place = (foes, opt) =>
         w.special = 1e9
         w.homeX = w.x
         w.homeZ = w.z
+        // 不閒逛：野怪平常會在原地附近走動（最遠 2.2 m），會自己走出或走進偵測距離，結果就不準了
+        w.ai.wander = 1e9
+        w.ai.wx = w.x
+        w.ai.wz = w.z
         w.targetId = f.on === 'hero' ? h.id : f.on === 'ally' ? ally.id : null
         w.fought = !!f.fought
         return w.id
@@ -352,7 +358,7 @@ r = await ev(async (ids) => {
   const sw = window.__sw
   const w = sw.combat.units.find((u) => u.id === ids[0])
   await new Promise((res) => setTimeout(res, 1200))
-  const early = { dmg: w.maxHp - w.hp, on: w.targetId, awake: +w.awake.toFixed(1) }
+  const early = { dmg: w.maxHp - w.hp, on: w.targetId, awake: +(w.awake ?? -1).toFixed(1) }
   await new Promise((res) => setTimeout(res, 3500))
   return { early, late: w.maxHp - w.hp }
 }, ids)
@@ -377,8 +383,7 @@ check('主角鎖定沒開打的遠怪時：隊友照樣反擊正在打隊伍的�
 
 // ───────── 七、對話中 ─────────
 const openDialog = () => ev(() => window.__sw.useGame.getState().openDialog({ speaker: '測試', lines: ['一', '二', '三'], index: 0 }))
-ids = await setup([{ dx: 0, dz: 2.5, speed: 3, atk: 500 }])
-await openDialog()
+ids = await setup([{ dx: 0, dz: 2.5, speed: 3, atk: 500 }], { talk: true })
 await wait(2500)
 r = await look(ids)
 let hp = await ev(() => window.__sw.combat.units.filter((u) => u.team === 'party').every((u) => u.hp === u.maxHp))
