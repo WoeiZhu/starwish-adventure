@@ -93,6 +93,9 @@ const leave = await ev(async (wid) => {
   const h = sw.combat.units[0]
   const w = sw.combat.units.find((u) => u.id === wid)
   const allies = sw.combat.units.filter((u) => u.kind === 'ally')
+  // 跟實際點地面一樣（groundClick.ts）：先取消自動接近與追擊
+  sw.runtime.approach = false
+  sw.runtime.chase = false
   sw.runtime.path = sw.nav.findPath(sw.runtime.player, { x: h.x, z: h.z - 16 })
   const hasPath = !!sw.runtime.path
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -136,6 +139,12 @@ const back = await ev(async (wid) => {
 check('回到怪物旁站定後：隊友恢復出手', back.dmg > 0 && back.leaving === 0, JSON.stringify(back))
 
 // ───────── 四、往怪物方向跑（追擊）：不算離開 ─────────
+// 固定起點：前一項結束時主角可能已經自動跑到怪物旁邊，離地圖邊界不到 6 m，會一下就跑完
+await ev(() => {
+  window.__sw.runtime.player.x = 6
+  window.__sw.runtime.player.z = 20
+})
+await page.waitForTimeout(200)
 wid = await setup()
 const run = await ev(async (wid) => {
   const sw = window.__sw
@@ -145,13 +154,14 @@ const run = await ev(async (wid) => {
   w.z = h.z + 13
   sw.runtime.path = sw.nav.findPath(sw.runtime.player, { x: h.x, z: h.z + 6 })
   let maxLeaving = 0
+  const z0 = h.z
   for (let i = 0; i < 15; i++) {
     await new Promise((r) => setTimeout(r, 100))
     maxLeaving = Math.max(maxLeaving, sw.combat.leaving)
   }
-  return { maxLeaving: +maxLeaving.toFixed(2), moving: h.speed > 0.8 }
+  return { maxLeaving: +maxLeaving.toFixed(2), moved: +(h.z - z0).toFixed(1) }
 }, wid)
-check('主角往怪物跑：不算離開（隊友照常準備戰鬥）', run.moving && run.maxLeaving === 0, JSON.stringify(run))
+check('主角往怪物跑：不算離開（隊友照常準備戰鬥）', run.moved > 2 && run.maxLeaving === 0, JSON.stringify(run))
 
 // ───────── 五、沒有目標只是走路：隊友照常跟隨，不會出手 ─────────
 wid = await setup()
@@ -168,6 +178,42 @@ const free = await ev(async (wid) => {
   return { dmg: w.maxHp - w.hp, far: +Math.max(...allies.map((a) => Math.hypot(a.x - h.x, a.z - h.z))).toFixed(1) }
 }, wid)
 check('沒有戰鬥只是走路：隊友跟著走、沒有出手', free.dmg === 0 && free.far < 5, JSON.stringify(free))
+
+// ───────── 六、真的按住方向鍵走開（和搖桿同一條路徑），正在追怪也能走開 ─────────
+wid = await setup()
+await ev(() => {
+  window.__sw.runtime.chase = true // 玩家剛按過「換目標」、正在追
+  window.__sw.cam.yaw = window.__sw.cam.yawT = 0
+})
+const start = await ev((id) => {
+  const sw = window.__sw
+  const w = sw.combat.units.find((u) => u.id === id)
+  return Math.hypot(w.x - sw.combat.units[0].x, w.z - sw.combat.units[0].z)
+}, wid)
+await page.keyboard.down('KeyW')
+await page.waitForTimeout(1500)
+const held = await ev((id) => {
+  const sw = window.__sw
+  const h = sw.combat.units[0]
+  const w = sw.combat.units.find((u) => u.id === id)
+  return {
+    d: +Math.hypot(w.x - h.x, w.z - h.z).toFixed(1),
+    withTarget: sw.combat.units.filter((u) => u.kind === 'ally' && u.targetId).length,
+    leaving: +sw.combat.leaving.toFixed(2),
+    chase: sw.runtime.chase,
+  }
+}, wid)
+await page.keyboard.up('KeyW')
+check('按住方向鍵走開：取消追擊、隊友立刻收手', held.d > start + 2 && held.withTarget === 0 && held.leaving > 0.5 && !held.chase, JSON.stringify({ start: +start.toFixed(1), ...held }))
+const stay = await ev(async (id) => {
+  const sw = window.__sw
+  const h = sw.combat.units[0]
+  const z0 = h.z
+  const x0 = h.x
+  await new Promise((r) => setTimeout(r, 2000))
+  return { moved: +Math.hypot(h.x - x0, h.z - z0).toFixed(1), retreat: sw.combat.retreat }
+}, wid)
+check('放開方向鍵後：主角留在原地，不會自己跑回去打', stay.moved < 0.6, JSON.stringify(stay))
 
 check('主控台沒有錯誤', errs.length === 0, errs.slice(0, 3).join(' | '))
 const failed = results.filter((x) => !x.ok)

@@ -36,6 +36,13 @@ export const combat = {
   heroDown: 0,
   /** 主角持續往遠離怪物的方向走了幾秒；超過門檻隊友就收手跟著走 */
   leaving: 0,
+  /** 剛離開過戰鬥：站著時不會自動跑回去打（怪物貼過來才還手）；主動出手、選目標、往怪物走或戰鬥結束就解除 */
+  retreat: false,
+  /** 主角連續沒有任何移動輸入的秒數：站定一下才會自動上前 */
+  still: 0,
+  /** 對話中：雙方都停手、怪物不會發現人；hush = 對話結束後，怪物再多久才會發現人 */
+  talking: false,
+  hush: 0,
   /** 頓幀：大於 0 時戰鬥時間暫時變慢，強調命中瞬間 */
   hitStop: 0,
   potionCd: 0,
@@ -96,6 +103,8 @@ function baseUnit(id: string, kind: UnitKind, name: string, x: number, z: number
     alive: true,
     deadTime: 0,
     targetId: null,
+    fought: false,
+    awake: 0,
     atkTimer: 0,
     cooldowns: [0, 0, 0, 0],
     gcd: 0,
@@ -437,6 +446,10 @@ export function initCombat(heroName: string, heroClass: ClassId, at = SPAWN) {
   combat.calm = 99
   combat.heroDown = 0
   combat.leaving = 0
+  combat.retreat = false
+  combat.still = 0
+  combat.talking = false
+  combat.hush = 0
   combat.hitStop = 0
   combat.potionCd = 0
   clearFx()

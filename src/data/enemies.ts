@@ -47,17 +47,45 @@ export const SPECIES: Record<Species, SpeciesDef> = {
 }
 
 export const ENEMY = {
-  /** 普通怪發現隊伍並開始追擊的距離（營地裡的怪靠這個一隻一隻拉） */
-  aggro: 5,
   /** 離出生點超過此距離就放棄追擊回家 */
-  leash: 20,
+  leash: 18,
   /** 普通怪被擊敗後重生的秒數 */
   respawn: 20,
   maxLevel: 50,
 }
 
-/** 階級越高越警覺：精英與 Boss 比較遠就會發現隊伍 */
-export const aggroRange = (tier: 'normal' | 'elite' | 'boss') => (tier === 'boss' ? 9 : tier === 'elite' ? 7 : ENEMY.aggro)
+/** 視野：怪物與隊伍彼此偵測到的距離（公尺）。想調整誰多遠會發現誰，改這張表就好 */
+export const SIGHT = {
+  /** 怪物多近會發現主角：普通／精英／首領（階級越高越警覺；營地裡的怪靠這個一隻一隻拉） */
+  normal: 3.5,
+  elite: 5,
+  boss: 7,
+  /** 怪物發現隊友的距離是上面的幾倍：隊友跟在後面，不會替主角先引到怪 */
+  ally: 0.6,
+  /** 目標離怪物超過這個距離，怪物就放棄追擊 */
+  giveUp: 14,
+  /** 主角自動鎖定「已經開打的怪」的距離；首領在 heroBoss 內才優先 */
+  hero: 10,
+  heroBoss: 8,
+  /** 眼前：這個距離內有開打的怪就先打牠，比首領優先 */
+  heroFront: 3.5,
+  /** 換目標的緩衝：目標要超出上面的界線這麼多才會換掉，被擊退一小段不會讓主角來回換目標 */
+  heroSlack: 2,
+  /** 站著不動時，開打的怪在這個距離內就自動跑過去打；剛撤退過就只打貼近的怪 */
+  heroEngage: 8,
+  heroEngageRetreat: 3.5,
+  /** 自動鎖定的目標超過這個距離就放掉；玩家自己點選、正在追的目標放寬 */
+  heroKeep: 12,
+  heroChase: 20,
+  /** 按「換目標」或放技能時，會選到的怪最遠多遠 */
+  pick: 10,
+  /** 隊友只打離主角這個距離內的怪 */
+  party: 12,
+  /** 野怪剛發現隊伍、雙方都還沒出手時，隊友最多等幾秒才動手（把第一下留給主角） */
+  allyWait: 2,
+}
+
+export const aggroRange = (tier: 'normal' | 'elite' | 'boss') => SIGHT[tier]
 
 export function slimeStats(level: number): EnemyStats {
   const k = level - 1

@@ -1,6 +1,6 @@
 // 戰鬥模擬：每幀更新計時器、怪物 AI、隊友 AI、主角自動普攻、投射物與範圍效果。
 import { CLASSES } from '../../data/classes'
-import { ENEMY, SPECIES, aggroRange, scaledEnemyLevel } from '../../data/enemies'
+import { ENEMY, SIGHT, SPECIES, aggroRange, scaledEnemyLevel } from '../../data/enemies'
 import { CAMPFIRES } from '../../data/terrain'
 import { AREA_BOSSES, SPAWN, inSafeZone } from '../../data/world'
 import { resolveCollisions } from '../../systems/collision'
@@ -78,9 +78,9 @@ function navTo(u: Unit, tx: number, tz: number, speed: number, dt: number) {
   ai.blocked = u.moved < speed * 0.3 ? ai.blocked + dt : 0
 }
 
-/** 自動選目標：Boss 戰時優先打 Boss（16 m 內），其餘才打最近的怪，不會被旁邊的野怪帶走 */
-function autoPick(list: Unit[], from: Unit, maxDist = Infinity) {
-  const boss = nearest(list.filter((e) => e.tier === 'boss'), from, 16)
+/** 自動選目標：Boss 戰時優先打 Boss（bossDist 內），其餘才打最近的怪，不會被旁邊的野怪帶走 */
+function autoPick(list: Unit[], from: Unit, maxDist = Infinity, bossDist = 16) {
+  const boss = nearest(list.filter((e) => e.tier === 'boss'), from, bossDist)
   return boss ?? nearest(list, from, maxDist)
 }
 
@@ -162,6 +162,8 @@ function reviveEnemy(e: Unit) {
   e.z = e.homeZ
   e.ai.returning = false
   e.targetId = null
+  e.fought = false
+  e.awake = 0
   e.atkTimer = 0
   e.special = 4
   e.special2 = 8
@@ -200,6 +202,8 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
     }
     return
   }
+  // 對話中：交戰中的怪停在原地等，對話結束再繼續
+  if (combat.talking && e.targetId !== null) return
 
   // 撲擊 / 衝撞中：直線衝向終點，落地時咬一口
   if (e.dashT > 0) {
@@ -238,16 +242,28 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
     e.ai.returning = homeD > 2.6
   }
   // 事件怪物（不重生）不會放棄追擊
-  if (t && (!t.alive || (e.respawns && (homeD > ENEMY.leash || dist(e, t) > 16)))) {
+  if (t && (!t.alive || (e.respawns && (homeD > ENEMY.leash || dist(e, t) > SIGHT.giveUp)))) {
     t = undefined
     e.ai.returning = homeD > 2.6
   }
   if (e.ai.returning && homeD < 1) e.ai.returning = false
-  if (!t && !e.ai.returning) {
-    const prey = e.respawns ? party.filter((p) => !inSafeZone(p.x, p.z)) : party
-    t = nearest(prey, e, e.respawns ? aggroRange(e.tier) : 30)
+  // 發現隊伍：看主角的距離為主，隊友要更近才會被發現；對話中與剛結束對話時不會發現人
+  if (!t && !e.ai.returning && !combat.talking) {
+    if (!e.respawns) t = nearest(party, e, 30)
+    else if (combat.hush <= 0) {
+      const see = aggroRange(e.tier)
+      t = nearest(
+        party.filter((p) => !inSafeZone(p.x, p.z) && dist(p, e) < (p.kind === 'hero' ? see : see * SIGHT.ally)),
+        e,
+      )
+    }
   }
   e.targetId = t ? t.id : null
+  if (t) e.awake += dt
+  else {
+    e.fought = false
+    e.awake = 0
+  }
 
   if (!t) {
     if (e.ai.returning) {
@@ -519,12 +535,16 @@ function updateHazards(dt: number) {
 /** 主角連續往遠離怪物的方向走多少秒，就算「離開戰鬥」（翻滾、短暫後退不算） */
 const LEAVE_AFTER = 0.5
 
-/** 更新「主角離開中」計時：走動中且背對目標（沒有目標就只看是否在走）才累計；站定、轉向目標就歸零 */
-function updateLeaving(h: Unit, dt: number) {
+/**
+ * 更新「主角離開中」計時：走動中且背對怪物才累計；站定、轉向怪物、正在追怪就歸零。
+ * 比對的怪物是主角的目標，沒有目標就看最近的交戰中怪物（走向隊友正在打的怪不算離開），都沒有就只看是否在走。
+ */
+function updateLeaving(h: Unit, engaged: Unit[], dt: number) {
   const moving = h.alive && h.speed > 0.8 && runtime.dodge.time <= 0
-  let away = moving
-  const t = unitById(h.targetId)
-  if (moving && t && t.alive) {
+  let away = moving && !runtime.approach
+  const locked = unitById(h.targetId)
+  const t = locked?.alive ? locked : nearest(engaged, h, 16)
+  if (away && t) {
     // 主角面向（sin, cos）與「指向目標」的內積：背對目標才算遠離；往目標跑是在接近、不算
     const dx = t.x - h.x
     const dz = t.z - h.z
@@ -532,7 +552,13 @@ function updateLeaving(h: Unit, dt: number) {
     away = (Math.sin(h.facing) * dx + Math.cos(h.facing) * dz) / d < 0.25
   }
   combat.leaving = away ? combat.leaving + dt : 0
+  // 撤退：離開戰鬥後停下來，不會自己又跑回去打
+  if (!engaged.length || runtime.chase || runtime.queuedSkill !== null || (moving && t && !away)) combat.retreat = false
+  else if (combat.leaving >= LEAVE_AFTER) combat.retreat = true
 }
+
+/** 這隻怪是不是真的開打了：事件怪物一律算；野怪要有人出過手，或發現隊伍超過 allyWait 秒。隊友只打這種怪，第一下留給主角 */
+const fightOn = (e: Unit) => !e.respawns || e.fought || e.awake >= SIGHT.allyWait
 
 function follow(u: Unit, h: Unit, slot: number, dt: number) {
   const f = FORMATION[slot % FORMATION.length]
@@ -639,15 +665,16 @@ function allyAI(u: Unit, slot: number, h: Unit, engaged: Unit[], party: Unit[], 
     return
   }
 
-  // 主角正在離開戰鬥：隊友收手、跟著走（不管怪物有沒有追過來）
-  if (combat.leaving >= LEAVE_AFTER) {
+  // 主角正在離開戰鬥、或正在對話：隊友收手、跟著走（不管怪物有沒有追過來）
+  if (combat.leaving >= LEAVE_AFTER || combat.talking) {
     u.targetId = null
     return follow(u, h, slot, dt)
   }
-  // 目標：優先打主角鎖定的怪，否則打離自己最近、正在攻擊隊伍的怪；不追離主角太遠的怪
+  // 目標：只打已經開打、離主角不遠的怪；優先打主角鎖定的那隻，否則打離自己最近的
+  // （主角鎖定的怪還沒開打時不會搶先出手，但照樣會反擊正在打隊伍的怪）
+  const open = engaged.filter((e) => e.alive && fightOn(e) && dist(e, h) <= SIGHT.party)
   let t = unitById(h.targetId)
-  if (!t || !t.alive || !h.alive) t = autoPick(engaged, u)
-  if (t && dist(t, h) > 14) t = undefined
+  if (!t || !h.alive || !open.includes(t)) t = autoPick(open, u)
   u.targetId = t ? t.id : null
   if (!t) return follow(u, h, slot, dt)
 
@@ -671,7 +698,7 @@ function allyAI(u: Unit, slot: number, h: Unit, engaged: Unit[], party: Unit[], 
   } else if (d > u.range * 0.75) navTo(u, t.x, t.z, RUN_SPEED, dt)
   else u.facing = dampAngle(u.facing, Math.atan2(t.x - u.x, t.z - u.z), 10, dt)
 
-  if (u.gcd <= 0) allySkills(u, t, engaged, party)
+  if (u.gcd <= 0) allySkills(u, t, open, party)
   // 移動中不出手（站定才射擊 / 揮擊）；安全區內也不攻擊
   if (d <= u.range && u.atkTimer <= 0 && u.gcd < 0.6 && u.moved < 0.3 && !inSafeZone(u.x, u.z)) basicAttack(u, t)
 }
@@ -714,22 +741,79 @@ function respawnHero(h: Unit) {
   useGame.getState().showToast(`在${spot.name}醒來，隊伍已恢復`)
 }
 
+/** 從主角跑到打得到目標的位置，途中會不會踩進紅圈或毒霧（自動上前用：不會替玩家走進危險區） */
+function hazardAhead(h: Unit, t: Unit) {
+  const dx = t.x - h.x
+  const dz = t.z - h.z
+  const d = Math.hypot(dx, dz) || 1
+  const run = Math.max(0, d - t.radius - h.range * 0.85)
+  return combat.hazards.some((z) => {
+    if (!z.owner.alive) return false
+    const k = Math.max(0, Math.min(run, ((z.x - h.x) * dx + (z.z - h.z) * dz) / d))
+    return Math.hypot(h.x + (dx / d) * k - z.x, h.z + (dz / d) * k - z.z) < z.radius + 0.6
+  })
+}
+
+/**
+ * 主角的目標：
+ * - 玩家自己選的（點怪物、換目標、排隊中的技能）照玩家的，直到倒下、跑太遠或手動移動。
+ * - 其他時候自動選「已經開打」的怪：原本的目標還沒開打，或打不到又有更近的，就換過去，不會一直咬著遠處的怪。
+ */
+function heroTarget(h: Unit, engaged: Unit[]) {
+  let t = unitById(h.targetId)
+  const manual = runtime.chase || runtime.queuedSkill !== null
+  if (t && (!t.alive || dist(h, t) > (manual ? SIGHT.heroChase : SIGHT.heroKeep))) t = undefined
+  if (!t) runtime.chase = false
+  if (t && manual) return t
+  const list = engaged.filter((e) => e.alive)
+  const front = nearest(list, h, SIGHT.heroFront)
+  const best = front ?? autoPick(list, h, SIGHT.hero, SIGHT.heroBoss)
+  if (!best || best === t) return t
+  if (!t || t.targetId === null) return best
+  // 打得到就繼續打同一隻
+  const d = dist(h, t)
+  if (d - t.radius <= h.range) return t
+  // 眼前沒有別的怪：目標離得還不算遠就不換（怪常被打退一小段，換來換去會一直跑）
+  if (!front && d <= (t.tier === 'boss' ? SIGHT.heroBoss : SIGHT.heroFront) + SIGHT.heroSlack) return t
+  // 明顯更近的才換；眼前沒有怪時，也可以改追首領
+  return dist(h, best) + 1 < d || (!front && best.tier === 'boss') ? best : t
+}
+
 function heroUpdate(h: Unit, engaged: Unit[], dt: number) {
   if (!h.alive) {
     if (combat.heroDown === 0) useGame.getState().showToast('你倒下了… 3 秒後在最近的營火（或星光村）醒來')
     combat.heroDown += dt
     return
   }
-  let t = unitById(h.targetId)
-  if (t && (!t.alive || dist(h, t) > 24)) t = undefined
-  // 沒有目標但被攻擊時，自動鎖定最近的怪
-  if (!t) t = autoPick(engaged, h, 12)
+  const axis = moveAxis()
+  // 對話中停手，也不追怪
+  if (combat.talking) {
+    combat.still = 0
+    runtime.queuedSkill = null
+    runtime.chase = false
+    runtime.approach = false
+    return
+  }
+  // 沒有按方向鍵／搖桿、沒有在翻滾、也不是正在走向玩家點的地面，才算站著
+  combat.still = axis.x === 0 && axis.y === 0 && runtime.dodge.time <= 0 && (!runtime.path || runtime.approach) ? combat.still + dt : 0
+  const t = heroTarget(h, engaged)
   h.targetId = t ? t.id : null
   if (!t) {
     runtime.queuedSkill = null
     runtime.chase = false
   }
   if (!t || h.stun > 0 || runtime.dodge.time > 0) return
+  // 站著時自動上前打「已經開打」的怪（隊友正在打的也算）；撤退後只打貼近的，途中有紅圈或毒霧就先不動
+  if (!runtime.chase && runtime.queuedSkill === null) {
+    const reach = (combat.retreat ? SIGHT.heroEngageRetreat : SIGHT.heroEngage) + (runtime.approach ? 2 : 0)
+    const go = t.targetId !== null && dist(h, t) <= reach && !inSafeZone(h.x, h.z) && !inSafeZone(t.x, t.z) && !hazardAhead(h, t)
+    if (runtime.approach && !go) {
+      runtime.approach = false
+      runtime.path = null
+    } else if (go && !runtime.approach && !runtime.path && combat.still >= AUTO_ENGAGE_DELAY && dist(h, t) - t.radius > h.range) {
+      runtime.approach = true
+    }
+  }
   // 玩家鎖定的怪跑出射程：自動追上去（手動移動會取消）
   if (runtime.chase && !runtime.approach && !inSafeZone(h.x, h.z) && dist(h, t) - t.radius > h.range) runtime.approach = true
   // 先前因距離不夠而排隊的技能：進入射程就放
@@ -745,22 +829,27 @@ function heroUpdate(h: Unit, engaged: Unit[], dt: number) {
   }
   // 普通攻擊只在站定時進行：邊走邊跑不會出手（要拉怪就停下來射），安全區內也不能攻擊
   // 按下移動鍵 / 搖桿或正在走路徑的那一幀也算移動，避免起步瞬間多打一發
-  const axis = moveAxis()
   const standing = h.speed < 0.3 && axis.x === 0 && axis.y === 0 && !runtime.path
-  if (standing &&!inSafeZone(h.x, h.z) && dist(h, t) - t.radius <= h.range && h.atkTimer <= 0) basicAttack(h, t)
+  if (standing && !inSafeZone(h.x, h.z) && dist(h, t) - t.radius <= h.range && h.atkTimer <= 0) {
+    combat.retreat = false
+    basicAttack(h, t)
+  }
 }
+
+/** 站定多少秒後才會自動上前（放開搖桿換方向的空檔不會亂跑） */
+const AUTO_ENGAGE_DELAY = 0.35
+
+const aliveEnemies = () => combat.units.filter((u) => u.team === 'enemy' && u.alive)
 
 /** 玩家按 1–4：施放技能並用提示訊息回報失敗原因 */
 export function heroCast(idx: number) {
   const h = hero()
   const toast = useGame.getState().showToast
-  // 還沒選目標就按技能：自動鎖定最近的怪物
+  if (combat.talking) return
+  // 還沒選目標就按技能：先選已經開打的怪，沒有才選最近的
   if (h.classId && CLASSES[h.classId].skills[idx].needsTarget && !unitById(h.targetId)?.alive) {
-    const near = nearest(
-      combat.units.filter((u) => u.team === 'enemy' && u.alive),
-      h,
-      16,
-    )
+    const list = aliveEnemies()
+    const near = autoPick(list.filter((e) => e.targetId !== null), h, SIGHT.pick, SIGHT.heroBoss) ?? nearest(list, h, SIGHT.pick)
     if (near) h.targetId = near.id
   }
   const r = castSkill(h, idx)
@@ -772,20 +861,41 @@ export function heroCast(idx: number) {
     runtime.queuedSkill = idx
     runtime.approach = true
   } else if (r === 'ok') {
+    combat.retreat = false
     const t = unitById(h.targetId)
     if (t) faceTarget(h, t)
   }
 }
 
-/** 玩家按 Tab：在附近的怪物之間切換鎖定 */
+/** 最近幾秒「換目標」選過的怪：連按時依序輪過每一隻，不會因為距離變動而跳來跳去 */
+const cycled = { ids: [] as string[], at: 0 }
+
+/**
+ * 玩家按 Tab／「換目標」：由近到遠輪流鎖定，並跑過去打。
+ * 有已經開打的怪（包含隊友正在打的）就只在牠們之間換，不會跳去惹遠處還沒開打的怪；都沒有才選附近的怪。
+ */
 export function cycleTarget() {
   const h = hero()
-  const list = combat.units
-    .filter((u) => u.team === 'enemy' && u.alive && dist(u, h) < 18)
+  if (combat.talking) return
+  const near = aliveEnemies()
+    .filter((u) => dist(u, h) <= SIGHT.pick)
     .sort((a, b) => dist(a, h) - dist(b, h))
+  const fighting = near.filter((u) => u.targetId !== null)
+  const list = fighting.length ? fighting : near
   if (!list.length) return useGame.getState().showToast('附近沒有怪物')
-  const i = list.findIndex((u) => u.id === h.targetId)
-  h.targetId = list[(i + 1) % list.length].id
+  if (Math.abs(combat.time - cycled.at) > 3) cycled.ids = []
+  cycled.at = combat.time
+  // 目前的目標已經在打、或玩家已經選過才跳過；只是自動鎖定、還沒打到的，第一下就先去打牠
+  const cur = list.find((u) => u.id === h.targetId)
+  const busy = cur && (runtime.chase || dist(h, cur) - cur.radius <= h.range)
+  if (busy && !cycled.ids.includes(cur.id)) cycled.ids.push(cur.id)
+  let next = list.find((u) => !cycled.ids.includes(u.id))
+  if (!next) {
+    cycled.ids = []
+    next = list.find((u) => u !== cur) ?? list[0]
+  }
+  cycled.ids.push(next.id)
+  h.targetId = next.id
   runtime.chase = true
   runtime.approach = true
   runtime.queuedSkill = null
@@ -997,6 +1107,9 @@ function separate() {
   }
 }
 
+/** 對話結束後，野怪多少秒內不會發現隊伍 */
+const TALK_GRACE = 1.5
+
 let auraTimer = 0
 
 export function updateCombat(dt: number) {
@@ -1010,9 +1123,13 @@ export function updateCombat(dt: number) {
   h.facing = runtime.player.facing
   h.speed = runtime.player.speed
 
-  updateLeaving(h, dt)
+  // 對話中雙方停手；對話結束後留一點時間，怪物才會開始發現人
+  c.talking = useGame.getState().dialog !== null
+  c.hush = c.talking ? TALK_GRACE : Math.max(0, c.hush - dt)
+
   const party = c.units.filter((u) => u.team === 'party' && u.alive)
-  const engaged =c.units.filter((u) => u.team === 'enemy' && u.alive && u.targetId !== null)
+  const engaged = c.units.filter((u) => u.team === 'enemy' && u.alive && u.targetId !== null)
+  updateLeaving(h, engaged, dt)
   c.inCombat = engaged.length > 0
   c.calm = c.inCombat ? 0 : c.calm + dt
 
@@ -1058,7 +1175,7 @@ export function updateCombat(dt: number) {
   }
   updateFx(dt)
   updateDrops(dt)
-  updateHazards(dt)
+  if (!c.talking) updateHazards(dt)
   bossSync -= dt
   if (bossSync <= 0) {
     bossSync = 1

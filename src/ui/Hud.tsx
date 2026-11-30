@@ -374,7 +374,8 @@ export function Hud() {
 
       {isTouch && <Joystick />}
 
-      <div className="hud-bc">
+      {/* 手機在野外：互動按鈕放在技能鍵左邊，不會蓋住上面的任務說明；城裡沒有技能鍵，留在右下角 */}
+      <div className={'hud-bc' + (isTouch && !safe ? ' side-hint' : '')}>
         {hint &&
           (isTouch ? (
             <button className="hint hint-btn" onClick={() => interactNearest()}>
@@ -463,7 +464,7 @@ export function Hud() {
             <button
               className="skill sup target g-target ready"
               style={arcPos(68, 68, 44)}
-              {...tipProps({ title: '換目標', tag: '輔助', meta: '', lines: ['切換鎖定附近的下一隻怪物，主角會自動跑過去攻擊；手動移動可以取消追擊'], glyph: 'target' })}
+              {...tipProps({ title: '換目標', tag: '輔助', meta: '', lines: ['在開打的怪物之間由近到遠輪流，主角會跑過去攻擊；沒有開打的怪才會選附近的怪', '手動移動可以取消追擊'], glyph: 'target' })}
               onClick={() => {
                 if (press.current.fired) return void (press.current.fired = false)
                 cycleTarget()

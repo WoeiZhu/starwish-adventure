@@ -182,18 +182,29 @@ check('第二章還沒解鎖的山谷營火不會被選中（改在石環營火�
 
 // ───────────── 六、Boss 戰自動鎖定 Boss ─────────────
 await newGame('boss', 20, -8)
-const lock = await ev(async () => {
-  const sw = window.__sw
-  const h = sw.combat.units[0]
-  h.hp = h.maxHp = 100000
-  const lizard = sw.cstate.spawnEnemy({ name: '砂鱗蜥兵', color: '#fff', species: 'lizard', x: h.x + 3, z: h.z, level: 9, tag: 'wild' })
-  const boss = sw.cstate.spawnEnemy({ name: '史萊姆王', color: '#b06bff', x: h.x + 9, z: h.z, level: 9, tier: 'boss', tag: 'boss' })
-  for (const e of [lizard, boss]) { e.targetId = h.id; e.stun = 99 }
-  h.targetId = null
-  await new Promise((r) => setTimeout(r, 800))
-  return { target: h.targetId, boss: boss.id, lizard: lizard.id }
-})
-check('沒有鎖定目標時，Boss 戰自動鎖定 Boss（不是旁邊的野怪）', lock.target === lock.boss, JSON.stringify(lock))
+// 規則（combat-targeting.md）：3.5 m 內的怪先打；比這更遠的野怪搶不走 8 m 內的 Boss
+const bossLock = (lizardD, bossD) =>
+  ev(
+    async ([lizardD, bossD]) => {
+      const sw = window.__sw
+      const h = sw.combat.units[0]
+      h.hp = h.maxHp = 100000
+      for (const u of sw.combat.units) if (u.team === 'enemy') (u.alive = false), (u.deadTime = -1e6)
+      const lizard = sw.cstate.spawnEnemy({ name: '砂鱗蜥兵', color: '#fff', species: 'lizard', x: h.x + lizardD, z: h.z, level: 9, tag: 'wild' })
+      const boss = sw.cstate.spawnEnemy({ name: '史萊姆王', color: '#b06bff', x: h.x, z: h.z + bossD, level: 9, tier: 'boss', tag: 'boss' })
+      for (const e of [lizard, boss]) { e.targetId = h.id; e.stun = 99 }
+      h.targetId = null
+      h.stun = 2 // 主角站在原地，只看選到誰
+      await new Promise((r) => setTimeout(r, 800))
+      h.stun = 0
+      return { target: h.targetId, boss: boss.id, lizard: lizard.id }
+    },
+    [lizardD, bossD],
+  )
+const lock = await bossLock(5, 7)
+check('沒有鎖定目標時，Boss 戰自動鎖定 Boss（不是 5 m 外、比較近的野怪）', lock.target === lock.boss, JSON.stringify(lock))
+const lockFront = await bossLock(2.5, 7)
+check('Boss 戰時野怪貼到眼前（2.5 m）：先打眼前的', lockFront.target === lockFront.lizard, JSON.stringify(lockFront))
 // 祭壇對話有建議等級與藥水
 const altar = await ev(() => {
   const sw = window.__sw
@@ -325,7 +336,7 @@ const chase = await ev(async () => {
   hero.hp = hero.maxHp = 100000
   for (const u of sw.combat.units) if (u.kind === 'ally') (u.alive = false)
   const a = sw.cstate.spawnEnemy({ name: '近怪', color: '#999', species: 'wolf', x: hero.x, z: hero.z - 6, level: 3, tag: 'wild' })
-  const b = sw.cstate.spawnEnemy({ name: '遠怪', color: '#999', species: 'wolf', x: hero.x + 10, z: hero.z - 4, level: 3, tag: 'wild' })
+  const b = sw.cstate.spawnEnemy({ name: '遠怪', color: '#999', species: 'wolf', x: hero.x + 7, z: hero.z - 5, level: 3, tag: 'wild' })
   for (const e of [a, b]) { e.hp = e.maxHp = 100000; e.stun = 99 }
   hero.targetId = a.id
   return { a: a.id, b: b.id }
@@ -335,7 +346,8 @@ const chase2 = await ev(async () => {
   const hero = sw.combat.units[0]
   const [a, b] = sw.combat.units.filter((u) => u.team === 'enemy' && u.alive && u.name.endsWith('怪'))
   hero.targetId = a.id
-  sw.sim.cycleTarget() // 近 → 遠
+  sw.runtime.chase = true // 已經在追近的那隻，再按一次才會換到下一隻
+  sw.sim.cycleTarget() // 近 → 遠（兩隻都在 10 m 內）
   const locked = hero.targetId
   const t = sw.combat.units.find((u) => u.id === locked)
   const d0 = Math.hypot(t.x - hero.x, t.z - hero.z)

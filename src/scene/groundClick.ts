@@ -15,6 +15,8 @@ export function handleGroundClick(e: ThreeEvent<MouseEvent>) {
   if (!path) return
   runtime.path = path
   runtime.approach = false
+  // 點地面就是要走開：不再追原本鎖定的怪，不然走沒幾步又被拉回去
+  runtime.chase = false
   runtime.queuedSkill = null
   const end = path[path.length - 1]
   runtime.marker.x = end.x

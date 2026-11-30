@@ -332,6 +332,11 @@ await shot('6_spore_burst')
 // 疾行藥劑
 const haste = await ev(() => {
   const sw = window.__sw
+  // 這裡只測加速：主角會自動上前，前面打不死的 LV.6 怪可能已經把 LV.3 主角打倒，先救起來補滿
+  const hero = sw.combat.units[0]
+  hero.alive = true
+  hero.hp = hero.maxHp = 100000
+  sw.combat.heroDown = 0
   const u = sw.combat.units.find((x) => x.id === 'ally-apothecary')
   u.cooldowns[2] = 0
   u.mp = u.maxMp
@@ -344,6 +349,7 @@ const run = await ev(async () => {
   const sw = window.__sw
   for (const u of sw.combat.units) if (u.team === 'enemy' && u.tag === 'qa') u.alive = false
   sw.combat.inCombat = false
+  sw.runtime.approach = false
   sw.runtime.path = [{ x: sw.runtime.player.x, z: sw.runtime.player.z + 30 }]
   const z0 = sw.runtime.player.z
   await new Promise((r) => setTimeout(r, 1000))

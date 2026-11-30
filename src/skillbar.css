@@ -203,13 +203,25 @@
 .touch .hud .skillbar .skill kbd {
   display: none;
 }
-/* 說明卡：手機放在弧形技能鍵的左邊 */
+/* 互動按鈕與說明卡：手機放在弧形技能鍵的左邊（右上是任務說明，放在技能鍵上面會蓋住文字） */
+.touch .side-hint .hint-btn {
+  position: absolute;
+  right: calc(100% + 8px);
+  bottom: 4px;
+  width: max-content;
+  max-width: min(230px, 34vw);
+  line-height: 1.25;
+}
 .touch .skill-tip {
-  position: fixed;
-  right: 212px;
-  bottom: 14px;
+  position: absolute;
+  right: calc(100% + 8px);
+  bottom: 4px;
   width: min(250px, 42vw);
   z-index: 5;
+}
+/* 兩個同時出現：說明卡疊在互動按鈕上面 */
+.touch .hint-btn ~ .skill-tip {
+  bottom: 60px;
 }
 
 /* ── 選單的技能列表：圖示＋說明 ── */

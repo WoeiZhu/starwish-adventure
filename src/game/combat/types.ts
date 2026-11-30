@@ -83,6 +83,9 @@ export interface Unit {
   alive: boolean
   deadTime: number
   targetId: string | null
+  /** 怪物用：這次交戰是否已有人出手（任一方）、發現隊伍後過了幾秒；失去目標就歸零 */
+  fought: boolean
+  awake: number
   atkTimer: number
   /** 四個技能的剩餘冷卻秒數 */
   cooldowns: number[]

@@ -36,6 +36,7 @@ export function Player() {
   const motion = useRef<CharacterMotion>({ speed: 0, attack: 0 })
   const stuck = useRef(0)
   const repath = useRef(0)
+  const pathFound = useRef(true)
   const gender = useGame((s) => s.hero.gender)
   const classId = useGame((s) => s.hero.classId)
   const gearVersion = useGame((s) => s.gearVersion)
@@ -132,8 +133,10 @@ export function Player() {
         if (!t || !t.alive) runtime.approach = false
         else if (dist(h, t) - t.radius > reach * 0.85) {
           repath.current -= dt
-          if (repath.current <= 0 || !runtime.path) {
+          // 走完就馬上再找；找不到路時等 0.4 秒再試，不會每幀都算一次
+          if (repath.current <= 0 || (!runtime.path && pathFound.current)) {
             runtime.path = findPath(p, t)
+            pathFound.current = !!runtime.path
             repath.current = 0.4
           }
         } else {
@@ -141,6 +144,7 @@ export function Player() {
           runtime.approach = false
         }
       }
+      if (!runtime.approach) pathFound.current = true
       const path = runtime.path
       if (path) {
         while (path.length && Math.hypot(path[0].x - p.x, path[0].z - p.z) < 0.14) path.shift()

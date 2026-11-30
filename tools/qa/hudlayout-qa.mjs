@@ -45,6 +45,9 @@ for (const v of VIEWS) {
   await ev(() => {
     const sw = window.__sw
     for (const u of sw.combat.units) if (u.team === 'enemy') (u.alive = false), (u.deadTime = -1e6)
+    // 站到石碑旁，讓互動按鈕（例如「調查「月光石碑」」）出現
+    const it = sw.story.interactables?.().find((i) => i.name === '月光石碑')
+    if (it) (sw.runtime.player.x = it.x), (sw.runtime.player.z = it.z + 1.6)
     // 放一則長訊息，確認訊息列不橫跨畫面
     sw.cstate.addFeed('新夥伴出現：莉拉——山谷中央的蘑菇群附近有人呼救，跟著綠色箭頭走', '#7dffb0')
   })
@@ -64,6 +67,14 @@ for (const v of VIEWS) {
       arrows: q('.quest-arrow:not([hidden])'),
       mini: q('.minimap'),
       feed: q('.feed'),
+      hint: q('.hud .hint'),
+      hintText: document.querySelector('.hud .hint')?.textContent ?? '',
+      hintOnTop: (() => {
+        const e = document.querySelector('.hud .hint-btn')
+        if (!e) return null
+        const r = e.getBoundingClientRect()
+        return [0.1, 0.5, 0.9].every((k) => e.contains(document.elementFromPoint(r.x + r.width * k, r.y + r.height / 2)))
+      })(),
       boss: q('.hud-boss, .hud-tc'),
       vw: innerWidth,
       vh: innerHeight,
@@ -76,6 +87,14 @@ for (const v of VIEWS) {
     const bad = []
     for (const q of quest) for (const s of rects.skills) if (hit(q, s)) bad.push([Math.round(q.x), Math.round(q.y), Math.round(s.x), Math.round(s.y)])
     check(`[${v.id}] 任務卡／箭頭不壓到技能鍵`, bad.length === 0, JSON.stringify(bad.slice(0, 3)))
+    const hint = rects.hint[0]
+    check(`[${v.id}] 互動按鈕有出現，整顆都按得到（沒被搖桿或其他東西擋住）`, !!hint && rects.hintOnTop === true, rects.hintText)
+    const over = hint ? [...quest, ...rects.skills, ...rects.mini, ...rects.feed.filter((r) => r.vis), ...rects.stick].filter((r) => r.vis && hit(hint, r)) : []
+    check(
+      `[${v.id}] 互動按鈕不蓋住任務說明、技能鍵、小地圖、訊息列、搖桿圈，也在畫面內`,
+      !!hint && over.length === 0 && hint.x >= 0 && hint.y >= 0 && hint.x + hint.w <= rects.vw && hint.y + hint.h <= rects.vh,
+      JSON.stringify({ hint: hint && [hint.x, hint.y, hint.w, hint.h].map(Math.round), over: over.map((r) => [r.x, r.y, r.w, r.h].map(Math.round)) }),
+    )
     const badMini = quest.filter((q) => rects.mini.some((m) => hit(q, m)))
     check(`[${v.id}] 任務卡／箭頭不壓到小地圖`, badMini.length === 0)
     const inside = quest.every((q) => q.x >= 0 && q.y >= 0 && q.x + q.w <= rects.vw && q.y + q.h <= rects.vh)

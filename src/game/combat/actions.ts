@@ -48,6 +48,7 @@ export function later(owner: Unit, time: number, run: () => void) {
  */
 export function applyPoison(src: Unit, dst: Unit, perSec: number, duration: number) {
   if (!dst.alive || dst.team === src.team) return
+  dst.fought = true
   const fresh = dst.poisonTime <= 0
   dst.poisonDmg = fresh ? perSec : Math.max(dst.poisonDmg, perSec)
   dst.poisonTime = Math.max(dst.poisonTime, duration)
@@ -141,6 +142,10 @@ export function damage(src: Unit, dst: Unit, power: number, heavy = false, ownFx
   if (!dst.alive) return
   // 安全區內的隊伍打不到野怪（避免站在村裡隔空刷怪）；事件怪物不受限
   if (src.team === 'party' && dst.team === 'enemy' && dst.respawns && inSafeZone(src.x, src.z)) return
+  // 對話中隊伍不會受傷（已經飛出去的攻擊也一樣）
+  if (combat.talking && dst.team === 'party') return
+  if (dst.team === 'enemy') dst.fought = true
+  else if (src.team === 'enemy') src.fought = true
   if (dst.invuln > 0) return addFloater(dst, '閃避', '#bfe9ff')
   const { amount: d, crit } = rollDamage({
     atk: atkOf(src),
@@ -381,6 +386,7 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
         // 只拉已經在戰鬥中的怪，不把旁邊營地還沒開打的怪拉過來
         if (dist(u, en) > e.radius || en.targetId === null) continue
         en.targetId = u.id
+        en.fought = true
         en.tauntBy = u.id
         en.tauntTime = e.duration
         en.ai.returning = false
