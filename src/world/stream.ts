@@ -7,7 +7,7 @@ import { regionAt } from '../data/regions'
 import { allPortals } from '../systems/pathfinding'
 import { CS, chunkCenter, chunkExists, chunkKey } from './chunks'
 import { STREAM } from './config'
-import { inTown } from './maps'
+import { inOverworld } from './maps'
 
 interface ChunkState {
   cx: number
@@ -50,9 +50,9 @@ export function isLoaded(x: number, z: number) {
   return active.has(chunkKey(Math.floor(x / CS), Math.floor(z / CS)))
 }
 
-/** 主角周圍 r 公尺內的區塊是否都已建好（城鎮不分區塊，一律算好） */
+/** 主角周圍 r 公尺內的區塊是否都已建好（城鎮與城堡不分區塊，一律算好） */
 export function areaReady(x: number, z: number, r = STREAM.readyRadius) {
-  if (inTown()) return true
+  if (!inOverworld()) return true
   for (let cx = Math.floor((x - r) / CS); cx <= Math.floor((x + r) / CS); cx++) {
     for (let cz = Math.floor((z - r) / CS); cz <= Math.floor((z + r) / CS); cz++) {
       if (!chunkExists(cx, cz)) continue

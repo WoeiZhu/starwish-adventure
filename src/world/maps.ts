@@ -1,6 +1,8 @@
 // 目前所在的地圖（主線世界 / 星光鎮）。每幀都會讀，所以放在模組變數，不進 Zustand；
 // React 需要重畫的部分（場景切換、HUD 地名）另外看 store 的 mapId。
+import { CASTLE_SAFE_Z } from '../data/castle'
 import type { MapId } from '../data/town'
+import { inSafeZone } from '../data/world'
 
 export const mapState = {
   id: 'overworld' as MapId,
@@ -12,7 +14,13 @@ export const mapState = {
   lastLoadMs: 0,
 }
 
-export const inTown = () => mapState.id !== 'overworld'
+/** 霧隱古堡（Boss 挑戰）的地圖 id */
+export const CASTLE_ID: MapId = 'mistveil-castle'
+export const inOverworld = () => mapState.id === 'overworld'
+export const inCastle = () => mapState.id === CASTLE_ID
+export const inTown = () => !inOverworld() && !inCastle()
+/** 目前地圖上的安全區：野外是村子一帶，城堡是城門外的石橋（兩張地圖的座標會重疊，一定要分開判斷） */
+export const safeAt = (x: number, z: number) => (inCastle() ? z > CASTLE_SAFE_Z : inSafeZone(x, z))
 
 const listeners = new Set<() => void>()
 export function subscribeMap(fn: () => void) {

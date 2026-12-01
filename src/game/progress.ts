@@ -1,6 +1,7 @@
 // 成長資料（會存檔）：每位隊員的等級、經驗、技能樹、裝備，以及共用的背包、金幣、藥水。
 // 這個模組只管資料與計算，不碰戰鬥狀態與畫面。
 import { CLASSES, CLASS_ORDER, MAX_LEVEL, type ClassId } from '../data/classes'
+import { gearFx, type GearFx } from '../data/castleGear'
 import { SLOTS, itemScore, type Item, type Slot } from '../data/items'
 import { TREES, type TreeNode } from '../data/skilltree'
 import { refreshGates } from '../data/world'
@@ -35,7 +36,20 @@ export interface DerivedStats {
   crit: number
   interval: number
   mods: SkillMods
+  /** 專屬裝備與套裝的效果 */
+  gear: GearFx
 }
+
+/** 霧隱古堡的挑戰進度（game/castle.ts） */
+export interface CastleProgress {
+  /** 這次挑戰已經打倒的 Boss */
+  beaten: string[]
+  /** Boss 編號 → 最後一次領專屬裝備的日期（裝置時間，YYYY-MM-DD） */
+  claimed: Record<string, string>
+  /** 背包滿了還沒放進去的專屬裝備 */
+  pending: Item[]
+}
+export const newCastle = (): CastleProgress => ({ beaten: [], claimed: {}, pending: [] })
 
 /**
  * 劇情進度（依序推進）：
@@ -81,6 +95,7 @@ export const progress = {
   story: newStory(),
   /** 已解鎖的地圖捷徑（例如放下的吊橋 id）；寶箱另外記在 story.chests */
   unlocks: [] as string[],
+  castle: newCastle(),
 }
 
 /** 解鎖捷徑：記錄下來並更新碰撞（尋路網格會自動重建） */
@@ -102,6 +117,7 @@ export function resetProgress() {
   progress.bench = []
   progress.story = newStory()
   progress.unlocks = []
+  progress.castle = newCastle()
   refreshGates(progress.unlocks)
 }
 
@@ -375,10 +391,15 @@ export function computeStats(classId: ClassId): DerivedStats {
     crit += s.crit ?? 0
   }
 
+  // 專屬裝備與套裝：比例加成乘在含裝備的總值上
+  const gear = gearFx(SLOTS.map((s) => equippedItem(classId, s)))
+  crit += gear.crit
+  if (gear.skill) mods.power = mods.power.map((p) => p + gear.skill)
   return {
-    maxHp: Math.round(c.base.hp * (1 + 0.08 * k) * (1 + pct.hp) + flat.hp),
+    gear,
+    maxHp: Math.round((c.base.hp * (1 + 0.08 * k) * (1 + pct.hp) + flat.hp) * (1 + gear.hpPct)),
     maxMp: Math.round(c.base.mp * (1 + 0.03 * k) * (1 + pct.mp) + flat.mp),
-    atk: Math.round((c.base.atk * (1 + 0.07 * k) * (1 + pct.atk) + flat.atk) * 10) / 10,
+    atk: Math.round((c.base.atk * (1 + 0.07 * k) * (1 + pct.atk) + flat.atk) * (1 + gear.atkPct) * 10) / 10,
     def: Math.round((c.base.def * (1 + 0.06 * k) * (1 + pct.def) + flat.def) * 10) / 10,
     crit: Math.min(0.75, crit),
     interval: c.attack.interval / (1 + atkSpeed),

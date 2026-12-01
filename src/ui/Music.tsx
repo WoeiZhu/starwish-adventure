@@ -8,7 +8,7 @@ export function Music() {
   const phase = useGame((s) => s.phase)
   const mapId = useGame((s) => s.mapId)
   useEffect(() => {
-    setMusic(phase === 'playing' ? (mapId === 'overworld' ? 'field' : 'town') : null)
+    setMusic(phase === 'playing' ? (mapId === 'overworld' ? 'field' : mapId === 'mistveil-castle' ? 'castle' : 'town') : null)
   }, [phase, mapId])
   useEffect(() => {
     const on = () => {

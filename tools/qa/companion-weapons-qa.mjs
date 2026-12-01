@@ -1,14 +1,16 @@
 // Run against an isolated browser context; never touches the user's browser save.
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
-const OUT=process.env.WEAPON_QA_OUT??'D:/Modly/CodexModly/Starwish_Adventure/weapon-expansion-20261126-v001/review/';mkdirSync(OUT,{recursive:true});
+// 預設寫在本專案裡：以前預設是專案外的交付資料夾，連線失敗時會把那裡的驗證結果蓋掉
+const OUT=process.env.WEAPON_QA_OUT??fileURLToPath(new URL(`../../docs/companions-qa/weapons-${process.argv[2]??'latest'}/`,import.meta.url));mkdirSync(OUT,{recursive:true});
 const report={status:'RUNNING',scope:'Actual React game, three tiers per companion, local isolated save',results:[],errors:[],requests:[]};
 const browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-unsafe-swiftshader']});
 try{
  const context=await browser.newContext({viewport:{width:1440,height:1000}});const page=await context.newPage();
  page.on('pageerror',e=>report.errors.push(e.message));page.on('console',m=>{if(m.type()==='error')report.errors.push(m.text())});page.on('response',r=>{if(/starwish-weapon-expansion.*\.glb/.test(r.url()))report.requests.push({url:r.url(),status:r.status()})});
- await page.goto(process.env.QA_URL??'http://127.0.0.1:5189/',{waitUntil:'load'});await page.waitForFunction(()=>window.__sw?.useGame,null,{timeout:60000});
+ await page.goto(process.env.QA_URL??'http://localhost:5183/',{waitUntil:'load'});await page.waitForFunction(()=>window.__sw?.useGame,null,{timeout:60000});
  await page.evaluate(()=>{const s=window.__sw;s.useGame.getState().setProfile({classId:'knight',name:'武器驗證'});s.useGame.getState().startGame();for(const c of ['assassin','apothecary','cleric'])s.cstate.recruitAlly(c);s.progress.story.step='c2_hunt';s.combat.inCombat=false;s.cstate.setActiveCompanions(['assassin','apothecary','cleric']);for(const u of s.combat.units)if(u.team==='enemy'){u.alive=false;u.deadTime=-1e6}s.useGame.setState({dialog:null});s.useGame.getState().setQuality('high');s.runtime.player.x=0;s.runtime.player.z=8;});
  await page.waitForFunction(()=>!window.__sw.mapState.loading&&!window.__sw.stream.isPriming(),null,{timeout:60000});
  await page.waitForFunction(()=>window.__sw?.scene&&window.__sw?.cam,null,{timeout:60000}); await page.evaluate(()=>{const c=window.__sw.cam;c.yaw=c.yawT=0;c.dist=c.distT=5.2;c.tilt=c.tiltT=-.18});

@@ -4,11 +4,12 @@
 //      再逐段在各區域的網格裡找路，最後用視線檢查把路徑拉直。
 // 出口是自動找出的：兩個區域交界上、兩側都能走的格子連成一段，取中點當出口。
 // 城鎮（星光鎮）只有一張現成的網格（navigation.json，格距 0.4 m、已含角色半徑），直接在上面做 A*。
+import { CASTLE_GRID } from '../data/castle'
 import { TOWN_GRID } from '../data/town'
 import { BOUNDS, DYNAMIC, type Vec2 } from '../data/world'
 import { REGIONS, REGION_IDS, regionAt, type RegionId } from '../data/regions'
 import { blockedAt } from '../world/colliderIndex'
-import { inTown } from '../world/maps'
+import { inCastle, inOverworld } from '../world/maps'
 
 const CELL = 0.5
 const CLEARANCE = 0.44 // 略大於角色半徑，避免貼牆卡住
@@ -18,11 +19,11 @@ const inBounds = (x: number, z: number) => x >= BOUNDS.minX && x <= BOUNDS.maxX 
 /** 主線世界的座標是否不能走（直接查碰撞索引，不需要網格；不管目前在哪張地圖） */
 const worldBlocked = (x: number, z: number) => !inBounds(x, z) || blockedAt(x, z, CLEARANCE)
 /** 目前地圖上的座標是否不能走（主線世界查碰撞索引；城鎮查網格） */
-export const isBlockedAt = (x: number, z: number) => (inTown() ? townBlocked(x, z) : worldBlocked(x, z))
+export const isBlockedAt = (x: number, z: number) => (inOverworld() ? worldBlocked(x, z) : gridBlocked(mapGrid(), x, z))
 
 // ── 區域網格 ──
 interface RegionGrid {
-  id: RegionId | 'town'
+  id: RegionId | 'town' | 'castle'
   cell: number
   minX: number
   minZ: number
@@ -33,12 +34,15 @@ interface RegionGrid {
 }
 
 const townGrid: RegionGrid = { id: 'town', version: 0, ...TOWN_GRID }
+const castleGrid: RegionGrid = { id: 'castle', version: 0, ...CASTLE_GRID }
+/** 單張網格的地圖（城鎮、城堡） */
+const mapGrid = () => (inCastle() ? castleGrid : townGrid)
 /** 城鎮座標是否不能走（讀檔檢查位置時也會用到，不管目前在哪張地圖） */
-export const isTownBlocked = (x: number, z: number) => townBlocked(x, z)
-function townBlocked(x: number, z: number) {
-  const ix = Math.floor((x - townGrid.minX) / townGrid.cell)
-  const iz = Math.floor((z - townGrid.minZ) / townGrid.cell)
-  return ix < 0 || iz < 0 || ix >= townGrid.nx || iz >= townGrid.nz || townGrid.blocked[iz * townGrid.nx + ix] === 1
+export const isTownBlocked = (x: number, z: number) => gridBlocked(townGrid, x, z)
+function gridBlocked(g: RegionGrid, x: number, z: number) {
+  const ix = Math.floor((x - g.minX) / g.cell)
+  const iz = Math.floor((z - g.minZ) / g.cell)
+  return ix < 0 || iz < 0 || ix >= g.nx || iz >= g.nz || g.blocked[iz * g.nx + ix] === 1
 }
 const grids = new Map<RegionId, RegionGrid>()
 export const navStats = { gridsBuilt: 0, cellsBuilt: 0, lastQueryMs: 0, lastLegs: 0 }
@@ -354,9 +358,9 @@ function findPathInner(from: Vec2, to: Vec2): Vec2[] | null {
   if (lineClear(from, end)) return [end]
 
   let cells: Vec2[] | null = null
-  // 城鎮：單張網格
-  if (inTown()) {
-    cells = gridPath(townGrid, from, end)
+  // 城鎮、城堡：單張網格
+  if (!inOverworld()) {
+    cells = gridPath(mapGrid(), from, end)
     navStats.lastLegs = 1
     return cells ? smooth(from, cells, end) : null
   }
@@ -414,10 +418,11 @@ function smooth(from: Vec2, cells: Vec2[], end: Vec2): Vec2[] {
 
 /** 目前地圖上最近的可走位置 */
 export function nearestWalkable(p: Vec2): Vec2 {
-  if (!inTown()) return nearestWalkableOverworld(p)
-  if (!townBlocked(p.x, p.z)) return { x: p.x, z: p.z }
-  const i = nearestFree(townGrid, cx(townGrid, p.x), cz(townGrid, p.z))
-  return i < 0 ? { x: p.x, z: p.z } : { x: wx(townGrid, i), z: wz(townGrid, i) }
+  if (inOverworld()) return nearestWalkableOverworld(p)
+  const g = mapGrid()
+  if (!gridBlocked(g, p.x, p.z)) return { x: p.x, z: p.z }
+  const i = nearestFree(g, cx(g, p.x), cz(g, p.z))
+  return i < 0 ? { x: p.x, z: p.z } : { x: wx(g, i), z: wz(g, i) }
 }
 
 /** 主線世界上最近的可走位置（讀檔時位置剛好落在新地形裡會用到；不管目前在哪張地圖） */

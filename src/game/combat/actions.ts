@@ -1,8 +1,8 @@
 // 戰鬥動作：傷害、治療、增益、普攻、技能施放。全部由資料表（classes.ts）驅動，
 // 並在每個動作上觸發對應的特效、音效與打擊回饋。
 import { CLASSES, type BuffStat, type SkillDef, type SkillEffect } from '../../data/classes'
-import { inSafeZone } from '../../data/world'
 import { sfx } from '../../systems/sfx'
+import { safeAt } from '../../world/maps'
 import { runtime } from '../runtime'
 import { DEMO_SKILLS } from '../../skills/demoSkills'
 import { hasFx } from '../../skills/skillFx'
@@ -33,6 +33,8 @@ export const defOf = (u: Unit) => u.def * (1 + buffSum(u, 'def'))
 export const intervalOf = (u: Unit) => u.interval / (1 + buffSum(u, 'atkSpeed'))
 /** 暴擊率：本身＋暗殺者的「影葉之心」 */
 export const critOf = (u: Unit) => Math.min(0.9, u.crit + buffSum(u, 'crit'))
+/** 受到的傷害減少：守護壁壘＋專屬裝備 */
+const guardOf = (u: Unit) => buffSum(u, 'guard') + (u.gear?.guard ?? 0)
 /** 移動速度倍率：藥師的「疾行藥劑」 */
 export const moveMul = (u: Unit) => 1 + buffSum(u, 'moveSpeed')
 export const hasBuff = (u: Unit, stat: BuffStat) => u.buffs.some((b) => b.stat === stat)
@@ -141,7 +143,7 @@ export function kill(u: Unit) {
 export function damage(src: Unit, dst: Unit, power: number, heavy = false, ownFx = false) {
   if (!dst.alive) return
   // 安全區內的隊伍打不到野怪（避免站在村裡隔空刷怪）；事件怪物不受限
-  if (src.team === 'party' && dst.team === 'enemy' && dst.respawns && inSafeZone(src.x, src.z)) return
+  if (src.team === 'party' && dst.team === 'enemy' && dst.respawns && safeAt(src.x, src.z)) return
   // 對話中隊伍不會受傷（已經飛出去的攻擊也一樣）
   if (combat.talking && dst.team === 'party') return
   if (dst.team === 'enemy') dst.fought = true
@@ -152,10 +154,21 @@ export function damage(src: Unit, dst: Unit, power: number, heavy = false, ownFx
     def: defOf(dst),
     power,
     critChance: critOf(src),
-    guard: buffSum(dst, 'guard'),
+    guard: guardOf(dst),
     vuln: dst.vulnTime > 0 ? dst.vuln : 0, // 破甲
+    bonus: src.gear && src.hp < src.maxHp * 0.5 ? src.gear.lowHp : 0, // 狂牙戰甲
+    critDmg: src.gear?.critDmg, // 幽晶之瞳
   })
   dst.hp -= d
+  // 夜翼：吸血；督軍戰符：反彈（怪物最少剩 1 點生命，不會被反彈打倒）
+  if (src.gear?.lifesteal && src.alive) src.hp = Math.min(src.maxHp, src.hp + d * src.gear.lifesteal)
+  if (dst.gear?.reflect && src.team !== dst.team && src.alive) {
+    const back = Math.min(Math.round(d * dst.gear.reflect), Math.floor(src.hp) - 1)
+    if (back > 0) {
+      src.hp -= back
+      addFloater(src, `${back}`, '#ffcf6b', false, 1.5)
+    }
+  }
   dst.hitFlash = 0.18
   addFloater(
     dst,
@@ -178,7 +191,8 @@ export function damage(src: Unit, dst: Unit, power: number, heavy = false, ownFx
     flash(dst.x - (kx / kd) * 0.25, y, dst.z - (kz / kd) * 0.25, strong ? '#ffffff' : color, strong ? 1.1 : 0.65)
   }
   if (dst.team === 'enemy') {
-    const push = Math.min(0.55, 0.14 + power * 0.1) * (crit ? 1.4 : 1)
+    // 城堡的 Boss 不會被擊退：遠程 Boss 不會自己走回來，會一路被推出地盤、回去補滿血
+    const push = dst.castle && dst.tier === 'boss' ? 0 : Math.min(0.55, 0.14 + power * 0.1) * (crit ? 1.4 : 1)
     dst.x += (kx / kd) * push
     dst.z += (kz / kd) * push
     dst.squash = 1

@@ -21,7 +21,7 @@ import {
 import type { Collider, Vec2 } from './world'
 
 export type { TownBuildingId, TownNpcRole } from './townLayout'
-export type MapId = 'overworld' | 'starlight-town-meshy'
+export type MapId = 'overworld' | 'starlight-town-meshy' | 'mistveil-castle'
 /** 新版城鎮的配置（網址 ?town=b 開啟）；原版為 null */
 export const LAYOUT = ACTIVE_LAYOUT
 export const TOWN_ID = CONFIG.mapId as MapId

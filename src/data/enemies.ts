@@ -12,7 +12,7 @@ export interface EnemyStats {
 }
 
 /** 怪物種族：決定外觀、能力傾向與攻擊方式（階級另外計算） */
-export type Species = 'slime' | 'goblin' | 'wolf' | 'mushroom' | 'crystal' | 'stag' | 'boar' | 'bat' | 'lizard' | 'crab'
+export type Species = 'slime' | 'goblin' | 'wolf' | 'mushroom' | 'crystal' | 'stag' | 'boar' | 'bat' | 'lizard' | 'crab' | 'golem'
 export interface SpeciesDef {
   hp: number
   atk: number
@@ -30,20 +30,37 @@ export const SPECIES: Record<Species, SpeciesDef> = {
   goblin: { hp: 0.85, atk: 1.15, speed: 1.12, interval: 1 },
   // 月影幼狼：血少、跑最快、會撲擊
   wolf: { hp: 0.75, atk: 1, speed: 1.3, interval: 0.85 },
-  // 孢子蘑菇：耐打、走得慢、會放毒霧
-  mushroom: { hp: 1.15, atk: 0.8, speed: 0.75, interval: 1.15 },
+  // 孢子蘑菇：走得慢、會放毒霧（毒霧數值在下面的 SPORE）
+  mushroom: { hp: 0.95, atk: 0.8, speed: 0.75, interval: 1.15 },
   // 星晶魔靈：遠程射擊，靠太近會後退
   crystal: { hp: 0.8, atk: 1.05, speed: 0.95, interval: 1.25, range: 6.5 },
   // 苔蘚靈鹿：Boss，會衝撞、治療自己與手下
   stag: { hp: 1.1, atk: 1, speed: 1.05, interval: 1, summon: { name: '月影幼狼', color: '#8fa6d8', species: 'wolf' } },
   // 鐵牙野豬：耐打，隔一段距離蓄力衝撞（先出紅圈，閃避有用）
-  boar: { hp: 1.3, atk: 1.1, speed: 1, interval: 1.1 },
+  boar: { hp: 1.05, atk: 0.85, speed: 1, interval: 1.15 },
   // 月翼蝠：血最少、飛得快，俯衝撲向目標
   bat: { hp: 0.6, atk: 0.95, speed: 1.35, interval: 0.8 },
   // 砂鱗蜥兵：遠程投矛，保持距離
-  lizard: { hp: 0.85, atk: 1.1, speed: 0.95, interval: 1.3, range: 6 },
+  lizard: { hp: 0.75, atk: 1, speed: 0.95, interval: 1.3, range: 6 },
   // 裂岩甲蟹：很硬、很慢、攻擊重
-  crab: { hp: 1.6, atk: 1.15, speed: 0.7, interval: 1.2 },
+  crab: { hp: 1.25, atk: 0.9, speed: 0.7, interval: 1.25 },
+  // 星核魔像：霧隱古堡的最終 Boss，走得慢
+  golem: { hp: 1.2, atk: 1.05, speed: 0.85, interval: 1.25 },
+}
+
+/**
+ * 孢子蘑菇的毒霧。營地有 3～4 隻，各放各的會讓場上幾乎一直有毒霧（隊友一直跑開、主角也不會自動上前），
+ * 所以同一群共用冷卻：有一隻放了，share 公尺內的其他蘑菇至少要再等 gap 秒。
+ */
+export const SPORE = {
+  /** 每次傷害倍率（每 0.7 秒一次）、停留秒數 */
+  power: 0.26,
+  linger: 2.6,
+  /** 兩次毒霧的間隔（秒），再加上 0～cdRandom */
+  cd: 10,
+  cdRandom: 3,
+  share: 9,
+  gap: 10,
 }
 
 export const ENEMY = {
@@ -98,6 +115,20 @@ export function slimeStats(level: number): EnemyStats {
     exp: 16 + level * 12,
     gold: 4 + level * 3,
   }
+}
+
+/**
+ * 霧隱古堡的怪物能力：等級跟著主角走，所以不能用 slimeStats 的複利成長
+ * （每級生命 +17%、攻擊 +10.5%，隊伍只是接近直線變強，30 級時一隻 Boss 要打 10 分鐘、50 級碰一下就倒）。
+ * 12 級以下和野外相同；之後以 12 級為基準直線成長，讓各等級打起來的時間和危險程度差不多。
+ */
+export const CASTLE_GROWTH = { from: 12, hp: 0.078, atk: 0.062 }
+export function castleStats(level: number): EnemyStats {
+  const s = slimeStats(level)
+  const over = level - CASTLE_GROWTH.from
+  if (over <= 0) return s
+  const base = slimeStats(CASTLE_GROWTH.from)
+  return { ...s, hp: Math.round(base.hp * (1 + CASTLE_GROWTH.hp * over)), atk: Math.round(base.atk * (1 + CASTLE_GROWTH.atk * over)) }
 }
 
 /** 重生時的等級：基礎等級隨主角成長提高，讓練功一直有意義 */

@@ -384,7 +384,7 @@ export const useGame = create<GameState>()((set, get) => ({
   openMenu: (tab) => {
     const s = get()
     if (s.phase !== 'playing' || s.dialog || s.sell) return
-    if (tab === 'map' && s.mapId !== 'overworld') return s.showToast('星光鎮裡不需要地圖，路標都在眼前')
+    if (tab === 'map' && s.mapId !== 'overworld') return s.showToast(s.mapId === 'mistveil-castle' ? '城堡裡沒有地圖，跟著箭頭找 Boss' : '星光鎮裡不需要地圖，路標都在眼前')
     // 再按一次同一個分頁的快捷鍵就關閉
     if (s.menu === tab) return s.closeMenu()
     runtime.path = null

@@ -2,6 +2,7 @@
 // 電腦：角色｜背包｜詳情 三欄；平板與手機：角色＋背包，點裝備後用彈出面板（直拿是下方抽屜、橫拿是右側面板）。
 import { useEffect, useState, type ReactNode } from 'react'
 import { CLASSES, type ClassId } from '../../data/classes'
+import { UniqueInfo } from './UniqueInfo'
 import { QUALITIES, SLOTS, SLOT_NAME, itemScore, type Item, type ItemStats, type Slot } from '../../data/items'
 import { usePotion } from '../../game/combat/rewards'
 import { useGame } from '../../game/store'
@@ -50,7 +51,7 @@ const STAT_ROWS: { key: keyof ItemStats; label: string; pct?: boolean }[] = [
   { key: 'mp', label: '魔力' },
   { key: 'crit', label: '暴擊', pct: true },
 ]
-const DERIVED_ROWS: { key: keyof Omit<DerivedStats, 'mods' | 'interval'>; label: string; pct?: boolean }[] = [
+const DERIVED_ROWS: { key: keyof Omit<DerivedStats, 'mods' | 'gear' | 'interval'>; label: string; pct?: boolean }[] = [
   { key: 'maxHp', label: '生命' },
   { key: 'maxMp', label: '魔力' },
   { key: 'atk', label: '攻擊' },
@@ -294,6 +295,7 @@ function itemDetail({
             {owner && <div className="det-owner">{CLASSES[owner].name}裝備中</div>}
           </div>
         </div>
+        <UniqueInfo item={item} classId={classId} />
         <Compare classId={classId} item={item} />
         {!usable && forClass && (
           <p className="det-hint">{CLASSES[classId].name}不能用這把武器{party.includes(forClass) ? '' : `；${CLASSES[forClass].name}還沒加入隊伍`}</p>

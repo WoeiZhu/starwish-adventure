@@ -3,7 +3,7 @@
 //           哥布林 → 小哥布林 / 森林菁英哥布林；其他種族的 Boss → 星核石像
 //   第二章：月影幼狼、孢子蘑菇、星晶魔靈、苔蘚靈鹿（同一個模型依階級放大）
 // 位置、等級、狀態都由 Unit 決定，這裡只負責外觀與動作。載入中或失敗時退回程序化史萊姆。
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { modelUrl } from '../data/appearance'
@@ -189,7 +189,8 @@ const CONFIG: Record<Kind, KindConfig> = {
     clipSpeed: { Attack: 1.8 },
   },
   lizard: {
-    url: V2('M03'),
+    // 多了威嚇動作（Threaten）的版本，其他動作和原本的 M03 相同
+    url: modelUrl('mistveil-castle-v002/M03-with-threaten.web.glb'),
     height: 1.25,
     barGap: 0.3,
     deathHold: 1.7,
@@ -202,6 +203,8 @@ const CONFIG: Record<Kind, KindConfig> = {
     hitClip: true,
     tint: false,
     tierScale: true,
+    // 威嚇 4 秒，城堡的砂鱗督軍在 1.8 秒的詠唱裡播完
+    clipSpeed: { Threaten: 2.1 },
     // 模型自帶的投矛光彈改由遊戲的遠程光彈表現，避免重複
     hide: ['AttackProjectile'],
   },
@@ -223,6 +226,8 @@ const CONFIG: Record<Kind, KindConfig> = {
 /** 外觀模型：依種族；史萊姆的精英與 Boss 也是史萊姆（放大＋王冠） */
 function kindOf(u: Unit): Kind {
   switch (u.species) {
+    case 'golem':
+      return 'guardian'
     case 'wolf':
     case 'mushroom':
     case 'crystal':
@@ -294,6 +299,7 @@ function makeCrown(points: number) {
 
 const WHITE = new THREE.Color('#ffffff')
 const BLACK = new THREE.Color('#000000')
+const _tint = new THREE.Color()
 const RAGE = new THREE.Color('#ff3b3b')
 /** 染色比例：精英與 Boss 染得比較深，一眼看得出是不同的個體 */
 const TINT_AMOUNT = { normal: 0.5, elite: 0.75, boss: 0.85 }
@@ -303,6 +309,8 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
   const m = useClipModel(cfg.url, cfg.height)
   const root = useRef<THREE.Group>(null!)
   const body = useRef<THREE.Group>(null!)
+  // 模型原本的顏色：城堡 Boss 染色後，同一個槽位換成別的怪時要還原
+  const base = useMemo(() => m.materials.map((x) => x.color.clone()), [m])
   const st = useRef({
     id: '',
     shown: 0,
@@ -502,16 +510,22 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
 
     // 受擊閃白；狂暴時泛紅；史萊姆依個體染色
     const flashing = u.hitFlash > 0
-    const emissive = flashing ? WHITE : u.enraged ? RAGE : BLACK
-    const intensity = flashing ? 0.7 : u.enraged ? 0.35 : 0
-    const tintKey = u.color + u.tier
-    const retint = cfg.tint && s.color !== tintKey
+    // 霧隱古堡的 Boss：依代表色染色，並帶一點會呼吸的同色微光
+    const castleBoss = u.castle !== null && u.castle !== 'minion'
+    if (castleBoss) _tint.set(u.color)
+    const emissive = flashing ? WHITE : u.enraged ? RAGE : castleBoss ? _tint : BLACK
+    const intensity = flashing ? 0.7 : u.enraged ? 0.35 : castleBoss ? 0.07 + Math.sin(performance.now() / 600) * 0.03 : 0
+    const tintKey = u.color + u.tier + (u.castle ?? '')
+    const retint = s.color !== tintKey
     if (retint) s.color = tintKey
-    for (const mat of m.materials) {
+    m.materials.forEach((mat, i) => {
       mat.emissive.copy(emissive)
       mat.emissiveIntensity = intensity
-      if (retint) mat.color.copy(WHITE).lerp(new THREE.Color(u.color), TINT_AMOUNT[u.tier])
-    }
+      if (!retint) return
+      if (cfg.tint) mat.color.copy(WHITE).lerp(new THREE.Color(u.color), TINT_AMOUNT[u.tier])
+      else if (castleBoss) mat.color.copy(base[i]).lerp(new THREE.Color(u.color), 0.22)
+      else mat.color.copy(base[i])
+    })
   })
 
   const onClick = (e: ThreeEvent<MouseEvent>) => {

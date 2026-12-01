@@ -11,8 +11,10 @@ export const QUALITIES = [
   { name: '稀有', color: '#4a9cf5', mul: 1.7 },
   { name: '史詩', color: '#a96bf0', mul: 2.2 },
   { name: '傳說', color: '#e8b318', mul: 3 },
+  // 神話：只有霧隱古堡的 Boss 會給（data/castleGear.ts），rollQuality 抽不到
+  { name: '神話', color: '#ff4f7b', mul: 3.6 },
 ] as const
-export type Quality = 0 | 1 | 2 | 3 | 4
+export type Quality = 0 | 1 | 2 | 3 | 4 | 5
 
 export interface ItemStats {
   atk?: number
@@ -34,6 +36,8 @@ export interface Item {
   stats: ItemStats
   /** 武器店買的武器：武器包的模型 id（data/weaponModels.ts）；掉落的武器沒有，依等級挑模型 */
   model?: string
+  /** 霧隱古堡專屬裝備的編號（data/castleGear.ts 的 UNIQUES，等於 Boss 編號） */
+  unique?: string
 }
 
 const WEAPON_NAMES: Record<ClassId, string[]> = {
@@ -119,6 +123,6 @@ export function describeStats(s: ItemStats) {
   return out.join('　')
 }
 
-/** 粗略戰力分數，用來排序與比較 */
+/** 粗略戰力分數，用來排序與比較；專屬裝備另有特殊效果，多算 15% */
 export const itemScore = (i: Item) =>
-  (i.stats.atk ?? 0) * 3 + (i.stats.def ?? 0) * 2 + (i.stats.hp ?? 0) * 0.3 + (i.stats.mp ?? 0) * 0.2 + (i.stats.crit ?? 0) * 200
+  ((i.stats.atk ?? 0) * 3 + (i.stats.def ?? 0) * 2 + (i.stats.hp ?? 0) * 0.3 + (i.stats.mp ?? 0) * 0.2 + (i.stats.crit ?? 0) * 200) * (i.unique ? 1.15 : 1)

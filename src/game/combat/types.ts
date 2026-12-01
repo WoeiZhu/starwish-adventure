@@ -1,6 +1,7 @@
 // 戰鬥資料型別：隊伍成員與怪物共用 Unit，投射物 / 範圍 / 飄字為短暫物件。
 import type { BuffStat, ClassId, ZoneStyle } from '../../data/classes'
 import type { Species } from '../../data/enemies'
+import type { GearFx } from '../../data/castleGear'
 import type { Item } from '../../data/items'
 import type { Vec2 } from '../../data/world'
 import type { SkillMods } from '../progress'
@@ -39,6 +40,10 @@ export interface Unit {
   respawnTime: number
   /** 區域首領的編號（data/world.ts 的 AREA_BOSSES）；一般怪物為 null */
   area: string | null
+  /** 霧隱古堡的怪物：Boss 編號（data/castle.ts），或 'minion'（Boss 的手下）；其他怪物為 null */
+  castle: string | null
+  /** 城堡 Boss 出過幾招（輪流出招用） */
+  combo: number
   /** 外觀縮放 */
   scale: number
   /** 範圍重擊（或種族特技）的倒數計時 */
@@ -57,7 +62,7 @@ export interface Unit {
   dashPower: number
   /** 原地動作中（蓄力衝撞、詠唱治療）：剩餘秒數，期間站著不動；結束時依 castKind 生效 */
   castT: number
-  castKind: '' | 'hold' | 'heal'
+  castKind: '' | 'hold' | 'heal' | 'roar'
 
   x: number
   z: number
@@ -79,6 +84,8 @@ export interface Unit {
   crit: number
   /** 技能樹帶來的技能加成；怪物為 null */
   mods: SkillMods | null
+  /** 專屬裝備與套裝的效果；怪物為 null */
+  gear: GearFx | null
 
   alive: boolean
   deadTime: number

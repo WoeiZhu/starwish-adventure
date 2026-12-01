@@ -4,6 +4,7 @@ import { QUALITIES, makeItem, rollItem, type Item, type Quality, type Slot } fro
 import { sfx } from '../../systems/sfx'
 import { useGame } from '../store'
 import { POTION_HEAL, addExp, addItem, pointsLeft, progress, sellAdvice } from '../progress'
+import { onCastleBossKilled } from '../castle'
 import { storyOnKill } from '../story'
 import { burst, emit, flash, pillar, ring } from './fx'
 import { addFeed, addFloater, applyStats, combat, dist, hero } from './state'
@@ -53,6 +54,13 @@ export function onEnemyKilled(e: Unit) {
     sfx.levelUp()
   }
 
+  // 霧隱古堡：只有經驗和金幣（直接入袋，不怕沒撿到），專屬裝備由 castle.ts 依每日紀錄發放
+  if (e.castle) {
+    const gold = Math.round(stats.gold * (0.8 + Math.random() * 0.6))
+    progress.gold += gold
+    addFloater(hero(), `+${gold} 金幣`, '#ffd23c', false, 2)
+    return onCastleBossKilled(e)
+  }
   spawnDrop(e, 'gold', Math.round(stats.gold * (0.8 + Math.random() * 0.6)))
   const classes = combat.units.filter((u) => u.team === 'party' && u.classId).map((u) => u.classId!)
   if (e.tier === 'normal') {

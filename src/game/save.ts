@@ -1,12 +1,15 @@
 // 存檔：localStorage 單一存檔。記錄角色、成長、背包與所在位置。
+import { CASTLE_BOSSES, CASTLE_PORTAL, CASTLE_SPAWN } from '../data/castle'
+import { isUniqueId } from '../data/castleGear'
 import { CLASSES, CLASS_ORDER, HERO_CLASSES, MAX_ACTIVE, MAX_LEVEL, type ClassId } from '../data/classes'
 import type { Gender } from '../data/appearance'
-import { SLOTS, type Item } from '../data/items'
+import { QUALITIES, SLOTS, type Item } from '../data/items'
 import { BRIDGES } from '../data/terrain'
 import { TOWN_BOUNDS, TOWN_ID, TOWN_PORTAL, TOWN_SPAWN, type MapId } from '../data/town'
 import { BOUNDS, refreshGates, regionAt, type RegionId } from '../data/world'
 import { isTownBlocked, nearestWalkableOverworld } from '../systems/pathfinding'
-import { STORY_STEPS, progress, type MemberProgress, type StoryState } from './progress'
+import { CASTLE_ID } from '../world/maps'
+import { STORY_STEPS, progress, type CastleProgress, type MemberProgress, type StoryState } from './progress'
 import { combat } from './combat/state'
 import type { MapSpot } from './travel'
 
@@ -62,6 +65,22 @@ export interface SaveData {
   bossHp: Record<string, number>
   story: StoryState
   unlocks: string[]
+  /** 霧隱古堡的挑戰進度（選填欄位，舊存檔沒有） */
+  castle: CastleProgress
+}
+
+/** 專屬裝備的資料要完整（部位、品質、編號都要對），不然丟掉 */
+const validUnique = (i: Item) => isUniqueId(i?.unique) && typeof i.uid === 'string' && SLOTS.includes(i.slot) && !!QUALITIES[i.quality] && !!i.stats && typeof i.stats === 'object'
+
+function readCastle(c: Partial<CastleProgress> | undefined, owned: Set<string>): CastleProgress {
+  const ids = new Set<string>(CASTLE_BOSSES.map((b) => b.id))
+  const claimed = c?.claimed && typeof c.claimed === 'object' ? c.claimed : {}
+  return {
+    beaten: Array.isArray(c?.beaten) ? [...new Set(c.beaten.filter((b) => ids.has(b)))] : [],
+    claimed: Object.fromEntries(Object.entries(claimed).filter(([k, v]) => ids.has(k) && /^\d{4}-\d{2}-\d{2}$/.test(String(v)))),
+    // 背包裡已經有的不重複補發
+    pending: Array.isArray(c?.pending) ? c.pending.filter((i) => validUnique(i) && !owned.has(i.uid)) : [],
+  }
 }
 
 /** 事件 Boss（石環史萊姆王、月泉靈鹿）受傷的血量比例：場上還活著就記下目前的，已經不在場就沿用先前的 */
@@ -85,7 +104,7 @@ export function setActiveSlot(n: number) {
 }
 
 export function writeSave(profile: SaveProfile, pos: { x: number; z: number }, mapId: MapId, returnPortal: MapSpot | null) {
-  const ret = mapId === 'overworld' ? null : returnPortal ?? { ...TOWN_PORTAL.ret }
+  const ret = mapId === 'overworld' ? null : returnPortal ?? { ...(mapId === CASTLE_ID ? CASTLE_PORTAL.ret : TOWN_PORTAL.ret) }
   const outside = ret ?? pos
   const data: SaveData = {
     version: VERSION,
@@ -105,6 +124,7 @@ export function writeSave(profile: SaveProfile, pos: { x: number; z: number }, m
     bossHp: snapshotBossHp(),
     story: progress.story,
     unlocks: progress.unlocks,
+    castle: progress.castle,
   }
   try {
     localStorage.setItem(slotKey(activeSlot), JSON.stringify(data))
@@ -126,7 +146,8 @@ export function readSave(slot = activeSlot): SaveData | null {
     if (![1, 2, VERSION].includes(d.version ?? 0) || !d.profile || !d.members || !(d.profile.classId in CLASSES) || !HERO_CLASSES.includes(d.profile.classId)) return null
     const heroClass = d.profile.classId
     // 1、2 版沒有 mapId：一律當作在主線世界
-    const mapId: MapId = d.mapId === TOWN_ID ? TOWN_ID : 'overworld'
+    const mapId: MapId = d.mapId === TOWN_ID || d.mapId === CASTLE_ID ? d.mapId : 'overworld'
+    const defaultRet = mapId === CASTLE_ID ? CASTLE_PORTAL.ret : TOWN_PORTAL.ret
     let pos: { x: number; z: number }
     let returnPortal: MapSpot | null = null
     if (mapId === 'overworld') {
@@ -136,12 +157,14 @@ export function readSave(slot = activeSlot): SaveData | null {
       // 城裡：位置要在城鎮範圍內的可走處，不行就放回進城落點
       const p = { x: num(d.pos?.x, TOWN_BOUNDS.minX, TOWN_BOUNDS.maxX, TOWN_SPAWN.x), z: num(d.pos?.z, TOWN_BOUNDS.minZ, TOWN_BOUNDS.maxZ, TOWN_SPAWN.z) }
       pos = isTownBlocked(p.x, p.z) ? { x: TOWN_SPAWN.x, z: TOWN_SPAWN.z } : p
+      // 城堡：讀檔一律從石橋開始（Boss 會回到滿血，不能一進來就站在牠面前）
+      if (mapId === CASTLE_ID) pos = { x: CASTLE_SPAWN.x, z: CASTLE_SPAWN.z }
       // 返回位置：缺少或超出野外範圍就用城門外的預設位置；落在障礙物裡就移到最近的可走處
       const r = d.returnPortal
       const ok = r && Number.isFinite(r.x) && Number.isFinite(r.z) && r.x >= BOUNDS.minX && r.x <= BOUNDS.maxX && r.z >= BOUNDS.minZ && r.z <= BOUNDS.maxZ
       returnPortal = ok
-        ? { ...nearestWalkableOverworld(r), facing: Number.isFinite(r.facing) ? r.facing : TOWN_PORTAL.ret.facing }
-        : { ...TOWN_PORTAL.ret }
+        ? { ...nearestWalkableOverworld(r), facing: Number.isFinite(r.facing) ? r.facing : defaultRet.facing }
+        : { ...defaultRet }
     }
     const outside = returnPortal ?? pos
     // 階段 C 的舊存檔沒有招募名單：當作第一章三位夥伴都已加入
@@ -206,6 +229,7 @@ export function readSave(slot = activeSlot): SaveData | null {
           : { step: 'boss', huntKills: 0, chests: [], c2Wolf: 0, c2Shroom: 0 },
       // 1 版沒有這個欄位；只保留目前地圖上存在的捷徑 id
       unlocks: Array.isArray(d.unlocks) ? [...new Set(d.unlocks.filter((u) => typeof u === 'string' && UNLOCK_IDS.has(u)))] : [],
+      castle: readCastle(d.castle, uids),
     }
   } catch {
     return null
@@ -224,6 +248,7 @@ export function applySave(d: SaveData) {
   progress.bossHp = { ...d.bossHp }
   progress.story = d.story
   progress.unlocks = [...d.unlocks]
+  progress.castle = d.castle
   refreshGates(progress.unlocks)
 }
 

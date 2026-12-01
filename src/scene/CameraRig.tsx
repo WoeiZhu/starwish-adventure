@@ -10,7 +10,7 @@ import { TOWN_PORTAL } from '../data/town'
 import { SPAWN } from '../data/world'
 import { cutscene, sampleCutscene, updateCutscene } from '../game/cutscene'
 import { interactables } from '../game/story'
-import { inTown } from '../world/maps'
+import { inOverworld } from '../world/maps'
 import { runtime } from '../game/runtime'
 import { useGame } from '../game/store'
 import { cameraClearDistance } from '../systems/collision'
@@ -325,7 +325,7 @@ export function CameraRig() {
     b.talk += ((talker ? 1 : 0) - b.talk) * k(4)
     // 接近城門（主線世界）：離入口 18 m 內慢慢壓低、轉向城門
     let gateW = 0
-    if (!inTown() && TOWN_PORTAL.enabled) {
+    if (inOverworld() && TOWN_PORTAL.enabled) {
       const tr = TOWN_PORTAL.trigger
       const d = Math.hypot(runtime.player.x - tr.x, runtime.player.z - tr.z)
       gateW = THREE.MathUtils.smoothstep(18 - d, 0, 12) * (g.camMode === 'explore' ? 0.85 : 1)

@@ -1,11 +1,12 @@
 // 戰鬥模擬：每幀更新計時器、怪物 AI、隊友 AI、主角自動普攻、投射物與範圍效果。
+import { CASTLE_NAME, CASTLE_SPAWN } from '../../data/castle'
 import { CLASSES } from '../../data/classes'
-import { ENEMY, SIGHT, SPECIES, aggroRange, scaledEnemyLevel } from '../../data/enemies'
+import { ENEMY, SIGHT, SPECIES, SPORE, aggroRange, scaledEnemyLevel } from '../../data/enemies'
 import { CAMPFIRES } from '../../data/terrain'
-import { AREA_BOSSES, SPAWN, inSafeZone } from '../../data/world'
+import { AREA_BOSSES, SPAWN } from '../../data/world'
 import { resolveCollisions } from '../../systems/collision'
 import { findPath } from '../../systems/pathfinding'
-import { inTown } from '../../world/maps'
+import { inCastle, inOverworld, safeAt } from '../../world/maps'
 import { storyReached } from '../progress'
 import { RUN_SPEED, WALK_SPEED, runtime } from '../runtime'
 import { useGame } from '../store'
@@ -13,6 +14,8 @@ import { moveAxis } from '../../systems/input'
 import { sfx } from '../../systems/sfx'
 import { AI } from '../../world/config'
 import { BUFF_COLOR, basicAttack, castSkill, damage, enemyShot, faceTarget, hasBuff, heal, moveMul, sporeBurst, tickPoison } from './actions'
+import { flushPending } from '../castle'
+import { callMinions, castleSpecial, finishRoar } from './castleBoss'
 import { burst, emit, flash, pillar, ring, shake, updateFx } from './fx'
 import { updateDrops } from './rewards'
 import { cueAt, playImpact, updateSkillRuns } from './skillRunner'
@@ -177,8 +180,8 @@ function reviveEnemy(e: Unit) {
 
 /** 每秒檢查一次：解鎖條件達成的區域首領還沒建立就建立（以沉睡狀態開始倒數） */
 function syncAreaBosses() {
-  // 在城裡時野外的怪物收起來了，不能因為「找不到」就再建一隻
-  if (inTown()) return
+  // 在城裡或城堡時野外的怪物收起來了，不能因為「找不到」就再建一隻
+  if (!inOverworld()) return
   for (const d of AREA_BOSSES) {
     if (combat.units.some((u) => u.area === d.id)) continue
     if (areaBossUnlocked(d.id)) spawnAreaBoss(d, hero().level)
@@ -194,8 +197,8 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
     return
   }
   if (e.stun > 0) {
-    // 暈眩可以打斷治癒之光
-    if (e.castKind === 'heal') {
+    // 暈眩可以打斷治癒之光、威嚇
+    if (e.castKind === 'heal' || e.castKind === 'roar') {
       e.castT = 0
       e.castKind = ''
       addFloater(e, '打斷！', '#ffe27a', true, 3.2)
@@ -225,6 +228,7 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
     if (t) e.facing = dampAngle(e.facing, Math.atan2(t.x - e.x, t.z - e.z), 6, dt)
     if (e.castT <= 0) {
       if (e.castKind === 'heal') finishHeal(e)
+      else if (e.castKind === 'roar') finishRoar(e)
       e.castKind = ''
     }
     return
@@ -237,7 +241,7 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
     if (taunter?.alive) t = taunter
   }
   // 野怪不會追進安全區：目標躲進村子就放棄；事件怪物（不重生）不受影響
-  if (t && e.respawns && inSafeZone(t.x, t.z)) {
+  if (t && e.respawns && safeAt(t.x, t.z)) {
     t = undefined
     e.ai.returning = homeD > 2.6
   }
@@ -253,7 +257,7 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
     else if (combat.hush <= 0) {
       const see = aggroRange(e.tier)
       t = nearest(
-        party.filter((p) => !inSafeZone(p.x, p.z) && dist(p, e) < (p.kind === 'hero' ? see : see * SIGHT.ally)),
+        party.filter((p) => !safeAt(p.x, p.z) && dist(p, e) < (p.kind === 'hero' ? see : see * SIGHT.ally)),
         e,
       )
     }
@@ -294,7 +298,7 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
     // 遠程（星晶魔靈）：保持射程；被貼身就往後飄，拉開距離再射
     const d = dist(e, t) || 1
     if (gap > e.range * 0.9) moveToward(e, t.x, t.z, speed, dt)
-    else if (gap < 2) moveToward(e, e.x + ((e.x - t.x) / d) * 2, e.z + ((e.z - t.z) / d) * 2, speed * 0.8, dt)
+    else if (gap < 2 && !(e.castle && e.tier === 'boss')) moveToward(e, e.x + ((e.x - t.x) / d) * 2, e.z + ((e.z - t.z) / d) * 2, speed * 0.8, dt)
     else e.facing = dampAngle(e.facing, Math.atan2(t.x - e.x, t.z - e.z), 10, dt)
   } else if (gap > 0.25) moveToward(e, t.x, t.z, speed, dt)
   else e.facing = dampAngle(e.facing, Math.atan2(t.x - e.x, t.z - e.z), 10, dt)
@@ -330,6 +334,7 @@ function enrage(e: Unit) {
   burst(e.x, 1, e.z, '#ff5a5a', 40, 7, { up: 6, gravity: 8, size: 0.15, life: 0.9 })
   shake(0.5)
   sfx.ultimate()
+  if (e.castle) return callMinions(e, 2)
   const s = SPECIES[e.species].summon
   if (!s) return
   for (const side of [-1, 1]) {
@@ -358,9 +363,12 @@ function wolfPounce(e: Unit, t: Unit, clip = 'Pounce', label = '撲擊！') {
 const SPORE_COLOR = '#b45fe8'
 function mushroomSpore(e: Unit, t: Unit) {
   if (e.special > 0 || dist(e, t) - t.radius > 3) return
-  e.special = 7 + Math.random() * 2
+  e.special = SPORE.cd + Math.random() * SPORE.cdRandom
+  for (const o of combat.units) {
+    if (o !== e && o.alive && o.team === 'enemy' && o.species === 'mushroom' && dist(o, e) < SPORE.share) o.special = Math.max(o.special, SPORE.gap)
+  }
   const delay = 0.9
-  combat.hazards.push({ owner: e, x: e.x, z: e.z, radius: e.tier === 'normal' ? 2.4 : 3.4, delay, total: delay, power: 0.35, linger: 3.5, tick: 0.7, tickTimer: 0, color: SPORE_COLOR })
+  combat.hazards.push({ owner: e, x: e.x, z: e.z, radius: e.tier === 'normal' ? 2.4 : 3.4, delay, total: delay, power: SPORE.power, linger: SPORE.linger, tick: 0.7, tickTimer: 0, color: SPORE_COLOR })
   e.castT = delay
   e.castKind = 'hold'
   action(e, 'Spore')
@@ -390,9 +398,9 @@ function crystalBarrage(e: Unit, t: Unit) {
 function boarCharge(e: Unit, t: Unit) {
   const d = dist(e, t)
   if (e.special > 0 || d > 9 || d < 3) return
-  e.special = e.tier === 'normal' ? 6.5 : 5
+  e.special = e.tier === 'normal' ? 7.5 : 5
   const delay = 1.0
-  combat.hazards.push({ owner: e, x: t.x, z: t.z, radius: 1.9, delay, total: delay, power: 1.5, dash: true, dashClip: 'Attack' })
+  combat.hazards.push({ owner: e, x: t.x, z: t.z, radius: 1.9, delay, total: delay, power: 1.4, dash: true, dashClip: 'Attack' })
   e.castT = delay - 0.3
   e.castKind = 'hold'
   e.atkTimer = Math.max(e.atkTimer, delay + 0.3)
@@ -440,6 +448,7 @@ function enemySpecial(e: Unit, t: Unit, dt: number) {
   if (boss && !e.enraged && e.hp < e.maxHp * 0.5) enrage(e)
   e.special -= dt
   e.special2 -= dt
+  if (e.castle && boss) return castleSpecial(e, t)
   switch (e.species) {
     case 'wolf':
       return wolfPounce(e, t)
@@ -700,7 +709,7 @@ function allyAI(u: Unit, slot: number, h: Unit, engaged: Unit[], party: Unit[], 
 
   if (u.gcd <= 0) allySkills(u, t, open, party)
   // 移動中不出手（站定才射擊 / 揮擊）；安全區內也不攻擊
-  if (d <= u.range && u.atkTimer <= 0 && u.gcd < 0.6 && u.moved < 0.3 && !inSafeZone(u.x, u.z)) basicAttack(u, t)
+  if (d <= u.range && u.atkTimer <= 0 && u.gcd < 0.6 && u.moved < 0.3 && !safeAt(u.x, u.z)) basicAttack(u, t)
 }
 
 // ── 主角：選目標與技能時機由玩家決定，普通攻擊自動執行 ──
@@ -708,7 +717,14 @@ function respawnHero(h: Unit) {
   // 在最近、已解鎖的營火醒來；沒有營火比村子近就回星光村
   let spot = { x: SPAWN.x, z: SPAWN.z, name: '星光村' }
   let best = Math.hypot(h.x - SPAWN.x, h.z - SPAWN.z)
-  for (const c of CAMPFIRES) {
+  // 城堡裡倒下：回到城門外的石橋；打贏的 Boss 不會重來，Boss 的手下收掉
+  const castle = inCastle()
+  if (castle) {
+    spot = { x: CASTLE_SPAWN.x, z: CASTLE_SPAWN.z, name: `${CASTLE_NAME}入口` }
+    combat.units = combat.units.filter((u) => u.castle !== 'minion')
+    combat.hazards.length = 0
+  }
+  for (const c of castle ? [] : CAMPFIRES) {
     if (!storyReached(c.from)) continue
     const d = Math.hypot(h.x - c.x, h.z - c.z)
     if (d < best) {
@@ -781,7 +797,7 @@ function heroTarget(h: Unit, engaged: Unit[]) {
 
 function heroUpdate(h: Unit, engaged: Unit[], dt: number) {
   if (!h.alive) {
-    if (combat.heroDown === 0) useGame.getState().showToast('你倒下了… 3 秒後在最近的營火（或星光村）醒來')
+    if (combat.heroDown === 0) useGame.getState().showToast(inCastle() ? '你倒下了… 3 秒後回到城堡入口，打贏的 Boss 不會重來' : '你倒下了… 3 秒後在最近的營火（或星光村）醒來')
     combat.heroDown += dt
     return
   }
@@ -806,7 +822,7 @@ function heroUpdate(h: Unit, engaged: Unit[], dt: number) {
   // 站著時自動上前打「已經開打」的怪（隊友正在打的也算）；撤退後只打貼近的，途中有紅圈或毒霧就先不動
   if (!runtime.chase && runtime.queuedSkill === null) {
     const reach = (combat.retreat ? SIGHT.heroEngageRetreat : SIGHT.heroEngage) + (runtime.approach ? 2 : 0)
-    const go = t.targetId !== null && dist(h, t) <= reach && !inSafeZone(h.x, h.z) && !inSafeZone(t.x, t.z) && !hazardAhead(h, t)
+    const go = t.targetId !== null && dist(h, t) <= reach && !safeAt(h.x, h.z) && !safeAt(t.x, t.z) && !hazardAhead(h, t)
     if (runtime.approach && !go) {
       runtime.approach = false
       runtime.path = null
@@ -815,7 +831,7 @@ function heroUpdate(h: Unit, engaged: Unit[], dt: number) {
     }
   }
   // 玩家鎖定的怪跑出射程：自動追上去（手動移動會取消）
-  if (runtime.chase && !runtime.approach && !inSafeZone(h.x, h.z) && dist(h, t) - t.radius > h.range) runtime.approach = true
+  if (runtime.chase && !runtime.approach && !safeAt(h.x, h.z) && dist(h, t) - t.radius > h.range) runtime.approach = true
   // 先前因距離不夠而排隊的技能：進入射程就放
   if (runtime.queuedSkill !== null) {
     const sk = CLASSES[h.classId!].skills[runtime.queuedSkill]
@@ -830,7 +846,7 @@ function heroUpdate(h: Unit, engaged: Unit[], dt: number) {
   // 普通攻擊只在站定時進行：邊走邊跑不會出手（要拉怪就停下來射），安全區內也不能攻擊
   // 按下移動鍵 / 搖桿或正在走路徑的那一幀也算移動，避免起步瞬間多打一發
   const standing = h.speed < 0.3 && axis.x === 0 && axis.y === 0 && !runtime.path
-  if (standing && !inSafeZone(h.x, h.z) && dist(h, t) - t.radius <= h.range && h.atkTimer <= 0) {
+  if (standing && !safeAt(h.x, h.z) && dist(h, t) - t.radius <= h.range && h.atkTimer <= 0) {
     combat.retreat = false
     basicAttack(h, t)
   }
@@ -1180,6 +1196,7 @@ export function updateCombat(dt: number) {
   if (bossSync <= 0) {
     bossSync = 1
     syncAreaBosses()
+    flushPending()
   }
   // 事件怪物死亡後不重生：倒下動畫播完就移除
   if (c.units.some((u) => !u.alive && !u.respawns && u.team === 'enemy' && u.deadTime > 2.5)) {
@@ -1196,6 +1213,7 @@ export function updateCombat(dt: number) {
   // 回復：MP 持續回復；脫戰數秒後 HP 緩慢回復
   for (const u of party) {
     u.mp = Math.min(u.maxMp, u.mp + 3 * dt)
+    if (u.gear?.regen) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * u.gear.regen * dt) // 磐岩三件套
     if (c.calm > 3) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.05 * dt)
   }
 }

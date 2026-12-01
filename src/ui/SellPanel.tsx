@@ -1,6 +1,7 @@
 // 賣東西：商店（武器店、雜貨店、野外商人）與背包的「賣東西」都開這個畫面。
 // 每件東西標出「留著／可賣／低等級／待用」，可以一鍵標記、一鍵賣出；裝備中的不會出現在這裡。
 import { useEffect, useMemo, useState } from 'react'
+import { uniqueOf } from '../data/castleGear'
 import { QUALITIES, SLOT_NAME, describeStats, type Item, type Slot } from '../data/items'
 import { addFeed } from '../game/combat/state'
 import { LOW_LEVEL_GAP, equippedBy, progress, sellAdvice, sellMany, sellPrice, type SellAdvice } from '../game/progress'
@@ -181,7 +182,7 @@ export function SellPanel() {
               <span>
                 {QUALITIES[focusRow.it.quality].name}・{SLOT_NAME[focusRow.it.slot]}・LV.{focusRow.it.level}・{describeStats(focusRow.it.stats)}・賣 {sellPrice(focusRow.it)} 金幣
               </span>
-              <em>{reasonOf(focusRow.adv)}</em>
+              <em>{uniqueOf(focusRow.it) ? `城堡專屬：${uniqueOf(focusRow.it)!.text}` : reasonOf(focusRow.adv)}</em>
             </>
           ) : (
             <span>

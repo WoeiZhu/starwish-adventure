@@ -6,8 +6,9 @@
 //   - 「減少動態效果」（prefers-reduced-motion）時不畫流星、小星星不彈跳。
 //   - 自動測試（navigator.webdriver）不停留也不淡出，免得擋住既有流程；loadUi.force = true 可還原成正式的時間。
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { CASTLE_NAME } from '../data/castle'
 import { TOWN_NAME } from '../data/town'
-import { isMapLoading, subscribeMap } from '../world/maps'
+import { inCastle, isMapLoading, subscribeMap } from '../world/maps'
 import { isPriming, subscribe } from '../world/stream'
 
 export const loadUi = {
@@ -236,7 +237,7 @@ export function LoadingScreen() {
     }
     clear()
     if (loading) {
-      setLabel(town ? `前往${TOWN_NAME}` : '載入地區中')
+      setLabel(town ? `前往${inCastle() ? CASTLE_NAME : TOWN_NAME}` : '載入地區中')
       if (phaseRef.current === 'hidden') {
         progress.current = 0
         shownAt.current = performance.now()

@@ -1,0 +1,88 @@
+{
+ "hero": "mage",
+ "level": 9,
+ "count": 4,
+ "runs": 2,
+ "rows": [
+  {
+   "species": "slime",
+   "time": 27.6,
+   "left": 0,
+   "taken": 215,
+   "heroTaken": 24.5,
+   "gas": 0,
+   "foeHp": 5900,
+   "foeAtk": 44
+  },
+  {
+   "species": "goblin",
+   "time": 22.6,
+   "left": 0,
+   "taken": 219,
+   "heroTaken": 24.5,
+   "gas": 0,
+   "foeHp": 5016,
+   "foeAtk": 51
+  },
+  {
+   "species": "wolf",
+   "time": 18.3,
+   "left": 0,
+   "taken": 115,
+   "heroTaken": 22.5,
+   "gas": 0,
+   "foeHp": 4424,
+   "foeAtk": 44
+  },
+  {
+   "species": "mushroom",
+   "time": 24.6,
+   "left": 0,
+   "taken": 100.5,
+   "heroTaken": 12.5,
+   "gas": 29.5,
+   "foeHp": 5604,
+   "foeAtk": 35
+  },
+  {
+   "species": "boar",
+   "time": 25.8,
+   "left": 0,
+   "taken": 152,
+   "heroTaken": 61.5,
+   "gas": 0,
+   "foeHp": 6196,
+   "foeAtk": 37
+  },
+  {
+   "species": "bat",
+   "time": 11.4,
+   "left": 0,
+   "taken": 56.5,
+   "heroTaken": 0,
+   "gas": 0,
+   "foeHp": 3540,
+   "foeAtk": 42
+  },
+  {
+   "species": "lizard",
+   "time": 29.4,
+   "left": 0,
+   "taken": 152,
+   "heroTaken": 24.5,
+   "gas": 0,
+   "foeHp": 4424,
+   "foeAtk": 44
+  },
+  {
+   "species": "crab",
+   "time": 34.5,
+   "left": 0,
+   "taken": 186.5,
+   "heroTaken": 24.5,
+   "gas": 0,
+   "foeHp": 7376,
+   "foeAtk": 40
+  }
+ ]
+}

@@ -3,7 +3,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { getCutsceneState, subscribeCutscene } from '../game/cutscene'
 import { useGame } from '../game/store'
 import { isTouch } from '../systems/mobile'
-import { TOWN_NAME } from '../data/town'
+import { CASTLE_NAME } from '../data/castle'
+import { TOWN_ID, TOWN_NAME } from '../data/town'
 import { isMapLoading, subscribeMap } from '../world/maps'
 
 const CONTROLS: [string, string][] = [
@@ -190,9 +191,9 @@ export function TownBanner() {
   if (!show || mapId === 'overworld') return null
   return (
     <div className="town-banner" key={show}>
-      <span className="town-banner-en">STARLIGHT TOWN</span>
-      <b>{TOWN_NAME}</b>
-      <span className="town-banner-sub">安全區　·　商店與公會</span>
+      <span className="town-banner-en">{mapId === TOWN_ID ? 'STARLIGHT TOWN' : 'MISTVEIL CASTLE'}</span>
+      <b>{mapId === TOWN_ID ? TOWN_NAME : CASTLE_NAME}</b>
+      <span className="town-banner-sub">{mapId === TOWN_ID ? '安全區　·　商店與公會' : 'Boss 挑戰　·　石橋是安全區'}</span>
     </div>
   )
 }

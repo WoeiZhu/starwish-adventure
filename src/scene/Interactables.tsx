@@ -13,7 +13,7 @@ import { useGame } from '../game/store'
 import { interactWith, interactables, type Interactable } from '../game/story'
 import { isTouch } from '../systems/mobile'
 import { findPath } from '../systems/pathfinding'
-import { inTown } from '../world/maps'
+import { inOverworld } from '../world/maps'
 import { isLoaded } from '../world/stream'
 import { CharacterModel } from './characters/CharacterModel'
 import { ChestModel, type ChestState } from './ChestModel'
@@ -96,6 +96,54 @@ function Altar({ active }: { active: boolean }) {
 }
 
 /** 月光石碑：長滿青苔的石板，刻文在發光 */
+/** 霧隱古堡的傳送門：石拱門，中間是旋轉的紫色霧氣 */
+const PORTAL_STONES = Array.from({ length: 9 }, (_, i) => {
+  const a = (i / 8) * Math.PI
+  return { x: Math.cos(a) * 1.05, y: 1.15 + Math.sin(a) * 1.05, rot: a }
+})
+function CastlePortal() {
+  const a = useRef<THREE.Mesh>(null!)
+  const b = useRef<THREE.Mesh>(null!)
+  const glow = useRef<THREE.MeshBasicMaterial>(null!)
+  useFrame((state, dt) => {
+    a.current.rotation.z += dt * 0.9
+    b.current.rotation.z -= dt * 1.4
+    glow.current.opacity = 0.55 + Math.sin(state.clock.elapsedTime * 2) * 0.12
+  })
+  return (
+    <group>
+      <mesh position={[0, 0.1, 0]} receiveShadow>
+        <cylinderGeometry args={[1.5, 1.65, 0.2, 10]} />
+        <meshLambertMaterial color="#6f6a86" flatShading />
+      </mesh>
+      {[-1.05, 1.05].map((x) => (
+        <mesh key={x} position={[x, 0.65, 0]} castShadow>
+          <boxGeometry args={[0.42, 1.1, 0.5]} />
+          <meshLambertMaterial color="#7d7894" flatShading />
+        </mesh>
+      ))}
+      {PORTAL_STONES.map((s, i) => (
+        <mesh key={i} position={[s.x, s.y, 0]} rotation={[0, 0, s.rot]} castShadow>
+          <boxGeometry args={[0.4, 0.4, 0.5]} />
+          <meshLambertMaterial color={i === 4 ? '#b79cff' : '#7d7894'} flatShading />
+        </mesh>
+      ))}
+      <mesh position={[0, 1.1, 0]}>
+        <circleGeometry args={[0.95, 32]} />
+        <meshBasicMaterial ref={glow} color="#7a3fe0" transparent opacity={0.6} side={THREE.DoubleSide} depthWrite={false} />
+      </mesh>
+      <mesh ref={a} position={[0, 1.1, 0.03]}>
+        <ringGeometry args={[0.5, 0.82, 5, 1, 0, 4.4]} />
+        <meshBasicMaterial color="#d9b8ff" transparent opacity={0.7} side={THREE.DoubleSide} depthWrite={false} />
+      </mesh>
+      <mesh ref={b} position={[0, 1.1, 0.05]}>
+        <ringGeometry args={[0.16, 0.42, 4, 1, 0, 3.8]} />
+        <meshBasicMaterial color="#f3e4ff" transparent opacity={0.8} side={THREE.DoubleSide} depthWrite={false} />
+      </mesh>
+    </group>
+  )
+}
+
 function Stele({ active }: { active: boolean }) {
   const rune = useRef<THREE.MeshBasicMaterial>(null!)
   useFrame((state) => {
@@ -319,6 +367,7 @@ function Item({ it }: { it: Interactable }) {
         {it.kind === 'lever' && <Lever />}
         {it.kind === 'notice' && <Notice />}
         {it.kind === 'door' && <DoorMat />}
+        {it.kind === 'portal' && <CastlePortal />}
       </group>
       {POTION_SELLERS.has(it.id) && (
         <group rotation={[0, it.facing, 0]}>
@@ -358,7 +407,7 @@ export function Interactables() {
     if (timer.current <= 0) {
       timer.current = 0.2
       // 只畫所在區塊已載入的物件（互動判斷仍用完整清單）；城鎮不分區塊
-      const town = inTown()
+      const town = !inOverworld()
       const next = interactables().filter((i) => town || isLoaded(i.x, i.z))
       const sig = next.map((i) => i.id + (i.marker ? '!' : '')).join('|')
       if (sig !== signature.current) {
@@ -382,7 +431,7 @@ export function Interactables() {
     }
     if (g.phase !== 'playing' || g.paused) return
     const { x, z } = runtime.player
-    if (!inTown()) g.setRegion(inSafeZone(x, z) ? 'village' : regionAt(x, z))
+    if (inOverworld()) g.setRegion(inSafeZone(x, z) ? 'village' : regionAt(x, z))
 
     let best: Interactable | null = null
     let bestD = TALK_RANGE

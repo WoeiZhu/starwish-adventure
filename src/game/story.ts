@@ -1,5 +1,6 @@
 // 劇情：任務進度、可互動物件（村長、商人、待招募夥伴、寶箱、祭壇、月光石碑、星晶簇、月泉）與事件流程。
 // 第一章在草原、森林、石環招募夥伴並擊敗史萊姆王；第二章前往北方的月光山谷。
+import { CASTLE_NAME, CASTLE_PORTAL, CASTLE_STELE } from '../data/castle'
 import { CLASSES, type ClassId } from '../data/classes'
 import { QUALITIES, describeStats, itemScore, makeItem, type Quality } from '../data/items'
 import { CLASS_WEAPONS, TIER_MIN_LEVEL, type WeaponModel } from '../data/weaponModels'
@@ -7,7 +8,8 @@ import { DRAW_LEVER, DRAW_NOTICE } from '../data/terrain'
 import { TOWN_BUILDING_NAME, TOWN_DOORS, TOWN_NAME, TOWN_NPCS, type TownBuildingId, type TownNpcRole } from '../data/town'
 import { CHESTS, EVENT_SPOTS, GROVE, MERCHANT, NPC_ELDER, REGION_NAME, RUINS, SPRING, STELE, VALLEY_SPOTS } from '../data/world'
 import { sfx } from '../systems/sfx'
-import { inTown } from '../world/maps'
+import { inCastle, inOverworld, inTown } from '../world/maps'
+import { castleBoard, castleQuest, castleTarget, castleUnlocked, restartCastle } from './castle'
 import { burst, flash, pillar, ring, shake } from './combat/fx'
 import { addFeed, addFloater, combat, companionClasses, hero, partySize, recruitAlly, refreshParty, spawnEnemy, stashedUnits } from './combat/state'
 import type { Unit } from './combat/types'
@@ -15,7 +17,7 @@ import { C2_HUNT_GOAL, HUNT_GOAL, addItem, equip, equippedBy, equippedItem, prog
 import { runtime } from './runtime'
 import { useGame, type Choice } from './store'
 
-export type InteractKind = 'elder' | 'merchant' | 'companion' | 'chest' | 'altar' | 'stele' | 'grove' | 'spring' | 'lever' | 'notice' | 'door'
+export type InteractKind = 'elder' | 'merchant' | 'companion' | 'chest' | 'altar' | 'stele' | 'grove' | 'spring' | 'lever' | 'notice' | 'door' | 'portal'
 export interface Interactable {
   id: string
   kind: InteractKind
@@ -210,6 +212,7 @@ function townInteract(it: Interactable) {
 /** 目前場上可互動的物件 */
 export function interactables(): Interactable[] {
   if (inTown()) return townInteractables()
+  if (inCastle()) return [{ id: 'castle-stele', kind: 'stele', ...CASTLE_STELE, facing: 0.5, name: '挑戰石碑', verb: '閱讀', marker: false }]
   const s = story()
   const list: Interactable[] = [
     { id: 'elder', kind: 'elder', ...NPC_ELDER, verb: '交談', marker: s.step === 'talk' || s.step === 'done' },
@@ -220,6 +223,8 @@ export function interactables(): Interactable[] {
     { id: 'grove', kind: 'grove', x: GROVE.x, z: GROVE.z, facing: 0, name: '星晶簇', verb: '調查', marker: s.step === 'c2_crystal' && !tagAlive('ev_grove') },
     { id: 'spring', kind: 'spring', x: SPRING.x, z: SPRING.z, facing: 0, name: '月泉', verb: '調查', marker: s.step === 'c2_boss' && !tagAlive('boss2') },
   ]
+  // 霧隱古堡的傳送門：第一章完成後出現在村子裡
+  if (castleUnlocked()) list.push({ id: 'castle-portal', kind: 'portal', x: CASTLE_PORTAL.x, z: CASTLE_PORTAL.z, facing: CASTLE_PORTAL.facing, name: `${CASTLE_NAME}傳送門`, verb: '調查', marker: false })
   // 待招募的夥伴：教學任務完成後才會出現在事件地點
   if (s.step !== 'talk' && s.step !== 'hunt') {
     companions().forEach((c, i) => {
@@ -773,6 +778,8 @@ export function interactWith(id: string) {
   const it = interactables().find((i) => i.id === id)
   if (!it) return
   if (it.id.startsWith('town-')) townInteract(it)
+  else if (it.id === 'castle-stele') readCastleStele()
+  else if (it.kind === 'portal') usePortal()
   else if (it.kind === 'elder') talkElder()
   else if (it.kind === 'merchant') talkMerchant()
   else if (it.kind === 'companion') talkCompanion(it.classId!)
@@ -783,6 +790,31 @@ export function interactWith(id: string) {
   else if (it.kind === 'lever') lowerBridge()
   else if (it.kind === 'notice') say('告示牌', ['「吊橋已收起。」', '絞盤在河的對岸。從月光山谷那一側過來，就能把橋放下。'])
   else useAltar()
+}
+
+/** 星光村的傳送門：進入霧隱古堡 */
+function usePortal() {
+  say(
+    '霧隱傳送門',
+    ['紫色的霧氣在門中旋轉，另一頭是被怪物占領的霧隱古堡。', '裡面有六隻強大的 Boss。每隻每天第一次打倒，必定得到野外拿不到的專屬裝備。'],
+    [
+      // 換地圖放到這次點擊之後再做，對話框先關好；travel.ts 會用到 story 的資料，動態載入避免互相引用
+      { label: `進入${CASTLE_NAME}`, desc: 'Boss 等級會跟著你的等級調整', run: () => void import('./travel').then((m) => m.goCastle()) },
+      { label: '先不要', run: () => {} },
+    ],
+  )
+}
+
+/** 城堡入口的石碑：看每隻 Boss 的狀態，或重新開始挑戰 */
+function readCastleStele() {
+  say(
+    '挑戰石碑',
+    [...castleBoard(), '要重新開始這次挑戰嗎？打倒過的 Boss 會全部回來；今天已經領過的專屬裝備不會再給。'],
+    [
+      { label: '繼續挑戰', run: () => {} },
+      { label: '重新開始', desc: '所有 Boss 重新出現', run: restartCastle },
+    ],
+  )
 }
 
 /** F 鍵：推進對話，或與最近的物件互動 */
@@ -841,6 +873,7 @@ export interface QuestInfo {
 /** HUD 任務欄的文字 */
 /** 任務指引箭頭：目前任務要去的地方（野外才有）。沒有目標時回傳 null */
 export function questTarget(): { x: number; z: number } | null {
+  if (inCastle()) return castleTarget()
   if (inTown()) return null
   const s = story()
   const h = hero()
@@ -885,7 +918,7 @@ export function questTarget(): { x: number; z: number } | null {
 
 /** 副箭頭：已經出現、還沒加入的第二章夥伴（最近的一位）。野外才有 */
 export function sideTarget(): { x: number; z: number; name: string } | null {
-  if (inTown()) return null
+  if (!inOverworld()) return null
   const h = hero()
   let best: { x: number; z: number; name: string } | null = null
   for (const v of VALLEY_MATES) {
@@ -898,6 +931,7 @@ export function sideTarget(): { x: number; z: number; name: string } | null {
 
 /** HUD 任務欄的文字：主線＋（第二章）還沒加入的夥伴提示 */
 export function questInfo(): QuestInfo {
+  if (inCastle()) return castleQuest()
   const q = mainQuestInfo()
   const side = VALLEY_MATES.filter((v) => storyReached(v.from) && !progress.recruited.includes(v.classId)).map((v) => v.hint)
   return side.length ? { title: q.title, lines: [...q.lines, ...side] } : q
@@ -923,7 +957,7 @@ function mainQuestInfo(): QuestInfo {
         lines: [bossAlive() ? '擊敗史萊姆王！看到紅圈立刻離開' : '前往東北方的古代石環，調查中央的祭壇'],
       }
     case 'done':
-      return { title: '第一章 完成', lines: [`回${REGION_NAME.village}向${NPC_ELDER.name}報告（頭上有 ! 標記）`, '區域首領會定期重生，可以反覆挑戰刷裝備'] }
+      return { title: '第一章 完成', lines: [`回${REGION_NAME.village}向${NPC_ELDER.name}報告（頭上有 ! 標記）`, '村子裡出現了紫色傳送門，可以挑戰霧隱古堡'] }
     case 'c2_scout':
       return { title: '第二章　月光山谷', lines: ['從村子廣場往北穿過林帶，調查山谷入口的月光石碑'] }
     case 'c2_hunt':
@@ -939,6 +973,6 @@ function mainQuestInfo(): QuestInfo {
         lines: [tagAlive('boss2') ? '擊敗苔蘚靈鹿！牠詠唱治療時用暈眩技能打斷' : '帶著月之碎片前往山谷深處的月泉'],
       }
     default:
-      return { title: '第二章 完成', lines: ['自由探索，繼續升級與收集裝備', '各地的區域首領會定期重生，可以反覆挑戰刷裝備'] }
+      return { title: '第二章 完成', lines: ['自由探索，各地的區域首領會定期重生', '每天從村子的紫色傳送門挑戰霧隱古堡，拿專屬裝備'] }
   }
 }

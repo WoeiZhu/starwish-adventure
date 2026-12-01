@@ -6,6 +6,8 @@ import { ENEMY_SLOTS } from '../game/combat/state'
 import { runtime } from '../game/runtime'
 import { useGame } from '../game/store'
 import { updatePortals } from '../game/travel'
+import { CASTLE_ID } from '../world/maps'
+import { TOWN_ID } from '../data/town'
 import { isTouch } from '../systems/mobile'
 import { CameraRig } from './CameraRig'
 import { CombatLayer } from './CombatLayer'
@@ -14,6 +16,7 @@ import { MoveMarker, Player } from './Player'
 import { SkillVfx, skillVfxRef } from './SkillVfx'
 import { vfxBus } from '../vfx/bus'
 import { Enemy } from './Enemy'
+import { Castle, CASTLE_SKY } from './Castle'
 import { Town } from './Town'
 import { TownVistaFrame } from './town2/TownMaps'
 import { Vista } from './Vista'
@@ -28,7 +31,7 @@ function Portals() {
 const SKY = '#d6eefa'
 
 /** 陽光與陰影範圍跟著主角移動，讓大地圖也有清楚的影子 */
-function Lighting() {
+function Lighting({ castle }: { castle: boolean }) {
   const sun = useRef<THREE.DirectionalLight>(null!)
   const quality = useGame((s) => s.quality)
   // 省電模式用較小的陰影貼圖；換尺寸要丟掉舊貼圖讓它重建
@@ -58,11 +61,12 @@ function Lighting() {
   })
   return (
     <>
-      <hemisphereLight args={['#ffffff', '#b9e3a0', 1.05]} />
+      {/* 古堡是暮色：冷色環境光＋月光；人物仍要看得清楚，所以不會太暗 */}
+      <hemisphereLight color={castle ? '#b9c6f2' : '#ffffff'} groundColor={castle ? '#4a3f66' : '#b9e3a0'} intensity={castle ? 1.15 : 1.05} />
       <directionalLight
         ref={sun}
-        color="#fff1d6"
-        intensity={1.7}
+        color={castle ? '#c3cdfa' : '#fff1d6'}
+        intensity={castle ? 1.25 : 1.7}
         castShadow
         shadow-bias={-0.0006}
         shadow-normalBias={0.03}
@@ -75,17 +79,19 @@ function Lighting() {
 function DevHooks() {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
+  const camera = useThree((s) => s.camera)
   useEffect(() => {
     if (!import.meta.env.DEV) return
     const sw = (window as unknown as { __sw?: Record<string, unknown> }).__sw
-    if (sw) Object.assign(sw, { gl, scene, vfx: skillVfxRef, vfxBus })
-  }, [gl, scene])
+    if (sw) Object.assign(sw, { gl, scene, camera, vfx: skillVfxRef, vfxBus })
+  }, [gl, scene, camera])
   return null
 }
 
 export function GameScene() {
   const quality = useGame((s) => s.quality)
   const mapId = useGame((s) => s.mapId)
+  const castle = mapId === CASTLE_ID
   return (
     <Canvas
       shadows
@@ -95,16 +101,18 @@ export function GameScene() {
       camera={{ fov: 40, near: 0.1, far: 400, position: [0, 6, 16] }}
       gl={{ antialias: true }}
     >
-      <color attach="background" args={[SKY]} />
-      <fog attach="fog" args={[SKY, 55, 150]} />
-      <Lighting />
+      <color key={castle ? 'c-bg' : 'bg'} attach="background" args={[castle ? CASTLE_SKY : SKY]} />
+      <fog key={castle ? 'c-fog' : 'fog'} attach="fog" args={castle ? [CASTLE_SKY, 38, 190] : [SKY, 55, 150]} />
+      <Lighting castle={castle} />
       {/* 同一時間只掛一張地圖：離開的那張會卸下並釋放資源 */}
-      {mapId === 'overworld' ? <World /> : <Town />}
+      {mapId === 'overworld' ? <World /> : castle ? <Castle /> : <Town />}
       {/* 天空與遠景山脈兩張地圖共用，一直掛著；新版城鎮裡轉到和主線世界一致的方位 */}
       {/* 一直掛著（換地圖時不重建，避免資源累積），只切換外層的變換 */}
-      <TownVistaFrame inTown={mapId !== 'overworld'}>
-        <Vista />
-      </TownVistaFrame>
+      <group visible={!castle}>
+        <TownVistaFrame inTown={mapId === TOWN_ID}>
+          <Vista />
+        </TownVistaFrame>
+      </group>
       <Portals />
       <Player />
       <CombatLayer />

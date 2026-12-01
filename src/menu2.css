@@ -17,11 +17,13 @@
   --q2: #4a9cf5;
   --q3: #a96bf0;
   --q4: #e8b318;
+  --q5: #ff4f7b;
   --q0-bg: #f3f4f7;
   --q1-bg: #ecf9ee;
   --q2-bg: #e9f2ff;
   --q3-bg: #f3eaff;
   --q4-bg: #fff4cf;
+  --q5-bg: #ffdce6;
   --up: #2f9e52;
   --down: #e0525a;
   --tile: 68px;
@@ -493,6 +495,38 @@ html.menu-open .hud {
   border-color: var(--q3);
   background: var(--q3-bg);
 }
+.q5 {
+  border-color: var(--q5);
+  background: radial-gradient(circle at 50% 40%, #fff6f9, var(--q5-bg) 70%);
+  box-shadow: 0 0 8px rgba(255, 79, 123, 0.45);
+}
+/* 城堡專屬裝備：特殊效果與套裝 */
+.uniq {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #ffb3c8;
+  background: #fff5f8;
+  color: #5a3346;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.uniq b {
+  color: #c9265a;
+}
+.uniq div {
+  opacity: 0.6;
+}
+.uniq div.on {
+  opacity: 1;
+  color: #1f7d3f;
+  font-weight: 600;
+}
+.uniq.compact {
+  margin: 4px 0 0;
+  padding: 4px 8px;
+  font-size: 12px;
+}
 .q4 {
   border-color: var(--q4);
   background: radial-gradient(circle at 50% 40%, #fffbe8, var(--q4-bg) 70%);
@@ -614,6 +648,7 @@ html.menu-open .hud {
 .tag.q1,
 .tag.q2,
 .tag.q3,
+.tag.q5,
 .tag.q4 {
   border: none;
   box-shadow: none;
@@ -633,6 +668,9 @@ html.menu-open .hud {
 }
 .tag.q4 {
   background: var(--q4);
+}
+.tag.q5 {
+  background: var(--q5);
 }
 .det-owner {
   margin-top: 5px;

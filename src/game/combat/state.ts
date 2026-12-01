@@ -1,6 +1,7 @@
 // 戰鬥狀態單例：每幀變動，不進 Zustand。units[0] 永遠是主角。
+import { castleBoss, type CastleBossDef } from '../../data/castle'
 import { CLASSES, HERO_CLASSES, MAX_ACTIVE, type ClassId } from '../../data/classes'
-import { ENEMY, SPECIES, scaledEnemyLevel, slimeStats, type Species } from '../../data/enemies'
+import { ENEMY, SPECIES, castleStats, scaledEnemyLevel, slimeStats, type Species } from '../../data/enemies'
 import { MONSTERS, SPAWN, type AreaBossDef, type MonsterDef } from '../../data/world'
 import { computeStats, progress } from '../progress'
 import { RUN_SPEED } from '../runtime'
@@ -70,6 +71,8 @@ function baseUnit(id: string, kind: UnitKind, name: string, x: number, z: number
     species: 'slime',
     respawnTime: ENEMY.respawn,
     area: null,
+    castle: null,
+    combo: 0,
     scale: 1,
     special: 4,
     special2: 8,
@@ -100,6 +103,7 @@ function baseUnit(id: string, kind: UnitKind, name: string, x: number, z: number
     ranged: false,
     crit: 0,
     mods: null,
+    gear: null,
     alive: true,
     deadTime: 0,
     targetId: null,
@@ -155,6 +159,7 @@ export function applyStats(u: Unit, full = false) {
   u.crit = s.crit
   u.interval = s.interval
   u.mods = s.mods
+  u.gear = s.gear
   u.hp = full ? s.maxHp : Math.max(1, Math.round(s.maxHp * ratio))
   u.mp = full ? s.maxMp : Math.min(u.mp, s.maxMp)
 }
@@ -198,15 +203,16 @@ const TIER: Record<EnemyTier, { hp: number; atk: number; scale: number; radius: 
 
 /** 把怪物設成指定等級的能力值並補滿（依階級與隊伍人數調整） */
 export function setEnemyLevel(u: Unit, level: number) {
-  const s = slimeStats(level)
+  const s = u.castle ? castleStats(level) : slimeStats(level)
   const p = PARTY_SCALE[Math.min(3, partySize() - 1)]
   const t = TIER[u.tier]
   const sp = SPECIES[u.species]
   // 新手期：1～4 級的怪物再弱一些，5 級起恢復正常
   const early = level >= 5 ? 1 : 0.75 + (level - 1) * 0.0625
+  const cb = castleBoss(u.castle)
   u.level = level
-  u.maxHp = u.hp = Math.round(s.hp * p.hp * t.hp * sp.hp * early)
-  u.atk = Math.round(s.atk * p.atk * t.atk * sp.atk * early)
+  u.maxHp = u.hp = Math.round(s.hp * p.hp * t.hp * sp.hp * early * (cb?.hp ?? 1))
+  u.atk = Math.round(s.atk * p.atk * t.atk * sp.atk * early * (cb?.atk ?? 1))
   u.def = s.def
   u.interval = s.interval * sp.interval
   u.moveSpeed = s.moveSpeed * sp.speed
@@ -345,6 +351,27 @@ export function spawnAreaBoss(def: AreaBossDef, heroLevel: number) {
   combat.units.push(u)
 }
 
+/** 霧隱古堡的 Boss：站在自己的位置等人挑戰，離開太遠會回去並回滿血；打倒後不會自己重生 */
+export function spawnCastleBoss(def: CastleBossDef, level: number) {
+  const u: Unit = {
+    ...baseUnit(`castle-${def.id}-${++enemySeq}`, 'slime', def.name, def.x, def.z),
+    color: def.color,
+    range: 0.45,
+    tier: 'boss',
+    species: def.species,
+    tag: `castle-${def.id}`,
+    castle: def.id,
+    respawnTime: Infinity,
+    facing: def.facing,
+  }
+  // 待在原地不閒逛
+  u.ai.wander = Infinity
+  setEnemyLevel(u, level)
+  u.special = 3
+  combat.units.push(u)
+  return u
+}
+
 /** 主角未選的三個職業：依序對應草原、森林、石環三個招募事件（第二章的暗殺者、藥師不在其中） */
 export const companionClasses = (heroClass: ClassId) => HERO_CLASSES.filter((c) => c !== heroClass)
 export const allyId = (classId: ClassId) => `ally-${classId}`
@@ -364,6 +391,8 @@ export function stashWorld() {
 /** 回到野外：把收起來的怪物放回去，追擊中的怪物放棄目標、走回出生點 */
 export function restoreWorld() {
   if (!stash) return
+  // 城堡的 Boss 與手下不帶回野外（下次進城堡會依進度重新放上）
+  combat.units = combat.units.filter((u) => u.team !== 'enemy')
   const elapsed = Math.max(0, combat.time - stash.time)
   for (const u of stash.units) {
     u.targetId = null

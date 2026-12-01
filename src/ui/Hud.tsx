@@ -3,7 +3,8 @@
 // 戰鬥數值存在 combat 單例，靠 store 的 tick（每 0.1 秒）觸發重繪。
 import { useEffect, useRef, useState } from 'react'
 import { CLASSES, MAX_LEVEL } from '../data/classes'
-import { LAYOUT, TOWN_NAME } from '../data/town'
+import { CASTLE_NAME } from '../data/castle'
+import { LAYOUT, TOWN_ID, TOWN_NAME } from '../data/town'
 import { REGION_NAME } from '../data/world'
 import { skillCooldown } from '../game/combat/actions'
 import { usePotion } from '../game/combat/rewards'
@@ -124,7 +125,7 @@ export function Hud() {
   const setCamFollow = useGame((s) => s.setCamFollow)
   const [music, setMusic] = useState(musicEnabled)
   // 城鎮是安全區：隱藏戰鬥按鈕（技能、閃避、藥水、換目標），保留移動、互動與選單
-  const safe = mapId !== 'overworld'
+  const safe = mapId === TOWN_ID
   const [menuOpen, setMenuOpen] = useState(false)
   const [tip, setTip] = useState<Tip | null>(null)
   const press = useRef({ timer: 0, hide: 0, fired: false })
@@ -138,7 +139,9 @@ export function Hud() {
   const allies = party.slice(1)
   const target = unitById(h.targetId)
   // 區域首領平常守在自己的地盤：交戰中或在附近才顯示血條
-  const boss = combat.units.find((u) => u.tier === 'boss' && u.alive && (u.targetId !== null || dist(u, h) < 24))
+  // （城堡裡 Boss 很多：只看正在打的，或 12 m 內最近的）
+  const bosses = combat.units.filter((u) => u.tier === 'boss' && u.alive && (u.targetId !== null || dist(u, h) < (u.castle ? 12 : 24)))
+  const boss = bosses.find((u) => u.id === h.targetId) ?? bosses.sort((a, b) => Number(b.targetId !== null) - Number(a.targetId !== null) || dist(a, h) - dist(b, h))[0]
   const me = progress.members[heroProfile.classId]
   const need = expToNext(me.level)
   const points = party.reduce((n, u) => n + pointsLeft(u.classId!), 0)
@@ -156,7 +159,7 @@ export function Hud() {
   }, [questKey])
 
   // 換區域（或進出城鎮）時用提示訊息顯示地名
-  const place = mapId === 'overworld' ? REGION_NAME[region] : TOWN_NAME
+  const place = mapId === 'overworld' ? REGION_NAME[region] : mapId === TOWN_ID ? TOWN_NAME : CASTLE_NAME
   useEffect(() => {
     // 新版城鎮進城時有大的城鎮名稱橫幅，不再重複顯示提示
     if (LAYOUT && mapId !== 'overworld') return
@@ -340,7 +343,7 @@ export function Hud() {
             </div>
           </div>
         )}
-        {!menuOpen && !safe && minimap && <MiniMap />}
+        {!menuOpen && mapId === 'overworld' && minimap && <MiniMap />}
         {/* 任務：電腦在右側往下排；手機移到小地圖左邊（箭頭一排、說明浮在標題下），不壓到右下角的技能鍵 */}
         {!menuOpen && (
           <div className="qstack">

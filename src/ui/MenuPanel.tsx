@@ -8,6 +8,7 @@ import { Avatar } from './menu/icons'
 import { CLASSES, MAX_ACTIVE, MAX_LEVEL, type ClassId } from '../data/classes'
 import { Glyph, isAttackSkill, skillGlyph, skillKind, skillLines } from './skillInfo'
 import { QUALITIES, SLOTS, SLOT_NAME, describeStats, type Item } from '../data/items'
+import { UniqueInfo } from './menu/UniqueInfo'
 import { BRANCH_NAMES, TREES, nodeText, type TreeNode } from '../data/skilltree'
 import { activeCompanions, combat, refreshParty, setActiveCompanions } from '../game/combat/state'
 import {
@@ -129,6 +130,7 @@ function PartyTab({ classId, onChange }: { classId: ClassId; onChange: () => voi
                 <div>
                   <ItemChip item={it} />
                   <div className="item-stats">{describeStats(it.stats)}</div>
+                  <UniqueInfo item={it} classId={classId} compact />
                 </div>
               ) : (
                 <span className="muted">未裝備</span>
