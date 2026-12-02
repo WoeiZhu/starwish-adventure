@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { enemyAt, hero } from '../game/combat/state'
+import { animDt, flashGlow } from '../game/combat/feel'
 import { runtime } from '../game/runtime'
 import { useGame } from '../game/store'
 
@@ -26,7 +27,7 @@ export function Slime({ slot }: { slot: number }) {
     const g = useGame.getState()
     if (g.paused) return
     const u = enemyAt(slot)
-    const dt = Math.min(dtRaw, 0.05)
+    const dt = animDt(Math.min(dtRaw, 0.05)) // 頓幀時動作一起停住
 
     // 死亡時縮小消失，重生或生成時再長出來
     const alive = !!u && u.alive
@@ -59,7 +60,7 @@ export function Slime({ slot }: { slot: number }) {
     // 受擊閃白；狂暴時泛紅
     const flashing = u.hitFlash > 0
     mat.current.emissive.copy(flashing ? WHITE : u.enraged ? mat.current.emissive.set('#ff3b3b') : BLACK)
-    mat.current.emissiveIntensity = flashing ? 0.7 : u.enraged ? 0.35 : 0
+    mat.current.emissiveIntensity = flashing ? flashGlow(u.hitFlash) : u.enraged ? 0.35 : 0
   })
 
   const onClick = (e: ThreeEvent<MouseEvent>) => {

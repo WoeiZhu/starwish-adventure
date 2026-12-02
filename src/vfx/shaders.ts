@@ -16,10 +16,13 @@ function base(blending: THREE.Blending, extra: Partial<THREE.ShaderMaterialParam
   })
 }
 
-/** 粒子：面向鏡頭的圓形光點；iVel.w > 0 時沿速度方向拉長成光痕 */
-export function particleMaterial(blending: THREE.Blending, core: number) {
+/**
+ * 粒子：面向鏡頭的圓形光點；iVel.w > 0 時沿速度方向拉長成光痕。
+ * core＝中心混白的比例（發光感）；hard＝邊緣銳利度（0 柔霧、1 實心圓片）
+ */
+export function particleMaterial(blending: THREE.Blending, core: number, hard = 0) {
   return base(blending, {
-    uniforms: { uCore: { value: core } },
+    uniforms: { uCore: { value: core }, uHard: { value: hard } },
     vertexShader: /* glsl */ `
       attribute vec3 iPos;
       attribute vec3 iColor;
@@ -48,6 +51,7 @@ export function particleMaterial(blending: THREE.Blending, core: number) {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uCore;
+      uniform float uHard;
       varying vec2 vUv;
       varying vec3 vColor;
       varying float vAlpha;
@@ -56,9 +60,9 @@ export function particleMaterial(blending: THREE.Blending, core: number) {
         float d = length(p);
         if (d > 1.0) discard;
         float a = 1.0 - d;
-        a *= a;
+        a = mix(min(1.0, a * a * 1.6), smoothstep(1.0, 0.6, d), uHard);
         float core = smoothstep(0.5, 0.0, d);
-        gl_FragColor = vec4(mix(vColor, vec3(1.0), core * uCore), min(1.0, a * 1.6) * vAlpha);
+        gl_FragColor = vec4(mix(vColor, vec3(1.0), core * uCore), a * vAlpha);
         ${OUT}
       }`,
   })

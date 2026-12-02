@@ -15,5 +15,13 @@ export function playSfx(name: string | undefined) {
       return sfx.explode()
     case 'heal':
       return sfx.heal()
+    case 'fireBolt':
+      return sfx.fireBolt()
+    case 'firePop':
+      return sfx.firePop()
+    case 'chime':
+      return sfx.chime()
+    case 'glass':
+      return sfx.glass()
   }
 }

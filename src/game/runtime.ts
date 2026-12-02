@@ -15,6 +15,8 @@ export const runtime = {
   nearId: null as string | null,
   /** 鏡頭震動強度，由 CameraRig 逐幀衰減 */
   shake: 0,
+  /** 鏡頭踢（feel.ts 設定，CameraRig 逐幀衰減）：x/z 畫面推移方向、y 下沉、zoom 往前衝 */
+  kick: { x: 0, y: 0, z: 0, zoom: 0 },
   /** 點擊怪物後自動走到攻擊距離內 */
   approach: false,
   /** 玩家用點擊 / Tab 鎖定怪物後：目標跑出射程就自動追上去打，直到手動移動、換目標或目標倒下 */
@@ -39,5 +41,6 @@ export function resetRuntime() {
   runtime.chase = false
   runtime.queuedSkill = null
   runtime.shake = 0
+  Object.assign(runtime.kick, { x: 0, y: 0, z: 0, zoom: 0 })
   Object.assign(runtime.dodge, { request: false, time: 0, cd: 0 })
 }

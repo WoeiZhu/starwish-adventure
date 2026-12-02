@@ -122,6 +122,9 @@ export interface Unit {
   hitFlash: number
   /** 受擊壓扁（1→0），讓怪物被打時有彈性反應 */
   squash: number
+  /** 擊退速度（feel.ts 逐幀衰減，讓被打的怪滑出去而不是瞬移） */
+  kbx: number
+  kbz: number
 
   ai: {
     path: Vec2[] | null

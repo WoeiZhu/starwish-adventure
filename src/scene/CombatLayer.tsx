@@ -9,8 +9,11 @@ import { LOOT_SCALE, LOOT_URLS } from '../data/lootModels'
 import { ARROW_LENGTH, ARROW_URL } from '../data/weaponModels'
 import { ENEMY_SLOTS, FLOATER_POOL, activeCompanions, allyId, combat, enemyAt, hero, unitById } from '../game/combat/state'
 import { updateCombat } from '../game/combat/sim'
+import { stepHitStop } from '../game/combat/feel'
 import { gearLook } from '../game/gear'
-import { fxDrawsBody } from '../skills/skillFx'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { fxDrawsBody, fxSpec } from '../skills/skillFx'
+import { PROJECTILE_Y, projectileY } from './projectileArc'
 import { runtime } from '../game/runtime'
 import { useGame } from '../game/store'
 import { CharacterModel } from './characters/CharacterModel'
@@ -29,13 +32,8 @@ function CombatDriver() {
   useFrame((_, dtRaw) => {
     const g = useGame.getState()
     if (g.phase !== 'playing' || g.paused) return
-    let dt = Math.min(dtRaw, 0.05)
-    // 頓幀：命中瞬間讓戰鬥時間短暫變慢
-    if (combat.hitStop > 0) {
-      combat.hitStop -= dt
-      dt *= 0.08
-    }
-    updateCombat(dt)
+    // 頓幀：命中瞬間讓戰鬥時間幾乎停住（feel.ts）
+    updateCombat(stepHitStop(Math.min(dtRaw, 0.05)))
     acc.current += Math.min(dtRaw, 0.05)
     // 每 10 秒自動存檔
     saveTimer.current += Math.min(dtRaw, 0.05)
@@ -209,6 +207,12 @@ function TargetRing() {
 const PROJECTILE_POOL = 40
 const ARROW_GEO = new THREE.ConeGeometry(0.08, 1, 6).rotateX(Math.PI / 2)
 const ORB_GEO = new THREE.SphereGeometry(0.22, 12, 10)
+/** 藥瓶：圓肚瓶身＋細瓶頸＋瓶塞，飛行時翻轉 */
+const FLASK_GEO = mergeGeometries([
+  new THREE.SphereGeometry(0.15, 12, 10),
+  new THREE.CylinderGeometry(0.05, 0.06, 0.14, 10).translate(0, 0.17, 0),
+  new THREE.CylinderGeometry(0.065, 0.065, 0.05, 10).translate(0, 0.25, 0),
+])!
 /** 箭矢模型放大一點，遠景也看得到 */
 const ARROW_SCALE = 1.35
 
@@ -229,30 +233,32 @@ function Projectiles({ arrow }: { arrow?: THREE.Object3D }) {
         : [],
     [arrow],
   )
-  useFrame(() => {
+  useFrame((state) => {
     const list = combat.projectiles
     for (let i = 0; i < PROJECTILE_POOL; i++) {
       const m = refs.current[i]
       if (!m) continue
       const p = list[i]
-      // 火球的本體由技能特效系統（SkillVfx）畫
+      // 火球、聖光彈的本體由技能特效系統（SkillVfx）畫
       const shown = !!p && p.delay <= 0 && !fxDrawsBody(p.vfx)
       const a = arrows[i]
       const isArrow = shown && p.owner.classId === 'archer'
+      const flask = shown && fxSpec(p.vfx)?.projectile?.style === 'flask'
       if (a) a.visible = isArrow
       // 有箭矢模型時，普通箭只畫模型；技能箭（big）另外畫一顆小光球表示屬性顏色
       m.visible = shown && (!a || !isArrow || p.big)
       if (!shown) continue
       const yaw = Math.atan2(p.dirX, p.dirZ)
       if (a && isArrow) {
-        a.position.set(p.x, 0.75, p.z)
+        a.position.set(p.x, PROJECTILE_Y, p.z)
         a.rotation.y = yaw
         a.scale.setScalar(ARROW_SCALE * (p.big ? 1.4 : 1))
       }
-      m.geometry = isArrow && !a ? ARROW_GEO : ORB_GEO
-      m.position.set(p.x, 0.75, p.z)
-      m.rotation.y = yaw
-      m.scale.setScalar(isArrow && a ? 0.55 : p.big ? 1.7 : 1)
+      m.geometry = flask ? FLASK_GEO : isArrow && !a ? ARROW_GEO : ORB_GEO
+      m.position.set(p.x, projectileY(p), p.z)
+      // 藥瓶一邊飛一邊往前翻
+      m.rotation.set(flask ? state.clock.elapsedTime * 11 : 0, yaw, 0, 'YXZ')
+      m.scale.setScalar(flask ? 1.15 : isArrow && a ? 0.55 : p.big ? 1.7 : 1)
       ;(m.material as THREE.MeshBasicMaterial).color.set(p.color)
     }
   })

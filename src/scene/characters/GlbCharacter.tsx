@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { RUN_SPEED, WALK_SPEED } from '../../game/runtime'
 import { useGame } from '../../game/store'
+import { animDt } from '../../game/combat/feel'
 import { withMeshopt } from '../gltf'
 import type { CharacterModelProps } from './types'
 import { Gear } from './Gear'
@@ -90,7 +91,7 @@ export function GlbCharacter({ appearance, motion }: CharacterModelProps) {
 
   useFrame((_, dtRaw) => {
     if (useGame.getState().paused) return
-    const dt = Math.min(dtRaw, 0.05)
+    const dt = animDt(Math.min(dtRaw, 0.05)) // 頓幀時動作一起停住
     const s = anim.current
     const { rig } = model
     s.t += dt

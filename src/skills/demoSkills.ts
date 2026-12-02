@@ -39,7 +39,10 @@ export interface DemoSkill {
   hit: HitSpec
   projectile?: {
     speed: number
-    style: 'arrow' | 'fireball'
+    /** arrow：箭（本體另畫）；fireball：火球；orb：聖光彈；flask：藥瓶（本體由 CombatLayer 畫） */
+    style: 'arrow' | 'fireball' | 'orb' | 'flask'
+    /** 拋物線最高點比平飛高多少（公尺）；省略 = 平飛 */
+    arc?: number
     model?: ModelSlot
   }
   params: FxParams

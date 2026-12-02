@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { RUN_SPEED, WALK_SPEED } from '../../game/runtime'
 import { useGame } from '../../game/store'
+import { animDt } from '../../game/combat/feel'
 import { crossFade, useClipModel } from './clipModel'
 import type { CharacterModelProps } from './types'
 import { ClipEquipment } from './ClipEquipment'
@@ -39,7 +40,7 @@ export function ClipCharacter({ appearance, motion }: CharacterModelProps) {
 
   useFrame((_, dtRaw) => {
     if (useGame.getState().paused) return
-    const dt = Math.min(dtRaw, 0.05)
+    const dt = animDt(Math.min(dtRaw, 0.05)) // 頓幀時動作一起停住
     clock.current += dt
     const m = motion?.current
     const speed = m?.speed ?? 0

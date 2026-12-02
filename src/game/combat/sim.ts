@@ -1,6 +1,6 @@
 // 戰鬥模擬：每幀更新計時器、怪物 AI、隊友 AI、主角自動普攻、投射物與範圍效果。
 import { CASTLE_NAME, CASTLE_SPAWN } from '../../data/castle'
-import { CLASSES } from '../../data/classes'
+import { CLASSES, type BuffStat } from '../../data/classes'
 import { ENEMY, SIGHT, SPECIES, SPORE, aggroRange, scaledEnemyLevel } from '../../data/enemies'
 import { CAMPFIRES } from '../../data/terrain'
 import { AREA_BOSSES, SPAWN } from '../../data/world'
@@ -17,9 +17,11 @@ import { BUFF_COLOR, basicAttack, castSkill, damage, enemyShot, faceTarget, hasB
 import { flushPending } from '../castle'
 import { callMinions, castleSpecial, finishRoar } from './castleBoss'
 import { burst, emit, flash, pillar, ring, shake, updateFx } from './fx'
+import { slam, stepKnockback } from './feel'
 import { updateDrops } from './rewards'
 import { cueAt, playImpact, updateSkillRuns } from './skillRunner'
 import { hasFx } from '../../skills/skillFx'
+import { METEOR_FALL } from '../../vfx/cues'
 import { areaBossUnlocked } from '../story'
 import {
   FORMATION,
@@ -100,6 +102,38 @@ function nearest(list: Unit[], from: Unit, maxDist = Infinity) {
   return best
 }
 
+/** 持續增益光環（每 0.07 秒一次）：攻速＝繞身的風痕、攻擊＝上竄火星、防禦／守護＝護殼閃點、暴擊＝一閃即逝的星芒、移速＝腳邊煙塵、生命＝金色光點 */
+function buffAura(u: Unit, stat: BuffStat) {
+  const color = BUFF_COLOR[stat]
+  const a = Math.random() * Math.PI * 2
+  const ca = Math.cos(a)
+  const sa = Math.sin(a)
+  switch (stat) {
+    case 'atkSpeed':
+      emit(u.x + ca * 0.55, 0.3 + Math.random() * 1.1, u.z + sa * 0.55, color, { vx: -sa * 3.5, vy: 0.6, vz: ca * 3.5, life: 0.3, size: 0.06, streak: true, drag: 1 })
+      return
+    case 'atk':
+      emit(u.x + ca * 0.4, 0.2 + Math.random() * 0.4, u.z + sa * 0.4, Math.random() < 0.5 ? color : '#ffd36b', { vy: 2 + Math.random() * 1.2, gravity: -1, life: 0.55, size: 0.08 })
+      return
+    case 'def':
+    case 'guard': {
+      const up = Math.random()
+      const rr = Math.sqrt(1 - up * up) * 0.85
+      emit(u.x + ca * rr, 0.1 + up * 1.5, u.z + sa * rr, color, { life: 0.35, size: 0.09 })
+      return
+    }
+    case 'crit':
+      if (Math.random() < 0.45) emit(u.x + ca * 0.35, 0.9 + Math.random() * 0.7, u.z + sa * 0.35, '#ffffff', { life: 0.18, size: 0.14 })
+      emit(u.x + ca * 0.35, 0.9 + Math.random() * 0.7, u.z + sa * 0.35, color, { life: 0.25, size: 0.07 })
+      return
+    case 'moveSpeed':
+      emit(u.x + ca * 0.3, 0.05, u.z + sa * 0.3, color, { vx: ca * 0.8, vy: 0.4, vz: sa * 0.8, life: 0.4, size: 0.11, drag: 3 })
+      return
+    default:
+      emit(u.x + ca * 0.45, 0.1 + Math.random() * 0.3, u.z + sa * 0.45, color, { vy: 1.4 + Math.random(), life: 0.7, size: 0.07 })
+  }
+}
+
 function tickTimers(u: Unit, dt: number) {
   for (let i = 0; i < 4; i++) u.cooldowns[i] = Math.max(0, u.cooldowns[i] - dt)
   u.atkTimer = Math.max(0, u.atkTimer - dt)
@@ -112,6 +146,7 @@ function tickTimers(u: Unit, dt: number) {
   u.attackAnim = Math.max(0, u.attackAnim - dt / 0.4)
   u.hitFlash = Math.max(0, u.hitFlash - dt)
   u.squash = Math.max(0, u.squash - dt / 0.25)
+  stepKnockback(u, dt)
   for (let i = u.buffs.length - 1; i >= 0; i--) {
     u.buffs[i].time -= dt
     if (u.buffs[i].time <= 0) expireBuff(u, i)
@@ -964,6 +999,7 @@ function updateProjectiles(dt: number) {
       const hz = t.z
       damage(p.owner, t, p.power, p.big, own)
       if (p.splash > 0) {
+        if (p.owner.kind === 'hero') slam(0.6, 0.06)
         if (!own) {
           // 爆炸：火光、衝擊波與碎屑
           flash(t.x, 0.6, t.z, '#ffd08a', p.splash * 1.3, 0.22)
@@ -983,6 +1019,7 @@ function updateProjectiles(dt: number) {
       p.dirZ = dz / d
       p.x += p.dirX * step
       p.z += p.dirZ * step
+      p.travelled += step // 拋物線投射物（藥瓶）用飛行進度算高度
     }
   }
 }
@@ -1011,17 +1048,19 @@ function meteorSpot(z: Zone) {
   return { x: z.x + Math.cos(a) * r, z: z.z + Math.sin(a) * r }
 }
 
-/** 隕石在下一次脈衝前 0.2 秒先從天上落下，砸到的瞬間剛好是傷害判定的時候 */
+/** 隕石在下一次脈衝前 METEOR_FALL 秒從天上落下（SkillVfx 依剩餘時間畫高度），砸到的瞬間剛好是傷害判定的時候 */
 function meteorWarn(z: Zone) {
-  if (z.style !== 'meteor' || z.warned || z.tickTimer > 0.2 || !hasFx('meteor_storm:fall')) return
+  if (z.style !== 'meteor' || z.warned || z.tickTimer > METEOR_FALL || !hasFx('meteor_storm:fall')) return
   const m = meteorSpot(z)
   z.warned = true
   z.px = m.x
   z.pz = m.z
   cueAt('meteor_storm:fall', 'meteorFall', m.x, m.z, undefined, 0)
+  if (Math.hypot(m.x - runtime.player.x, m.z - runtime.player.z) < 24) sfx.meteorFall()
 }
 
-function zonePulse(z: Zone) {
+/** 回傳隕石落點（擊退從這裡往外推）；其他範圍技能回傳 undefined */
+function zonePulse(z: Zone): { x: number; z: number } | undefined {
   if (z.style === 'meteor') {
     const m = z.warned && z.px !== undefined && z.pz !== undefined ? { x: z.px, z: z.pz } : meteorSpot(z)
     z.warned = false
@@ -1035,7 +1074,9 @@ function zonePulse(z: Zone) {
       burst(x, 0.4, zz, '#5a4a42', 10, 4, { up: 5, gravity: 14, size: 0.12, life: 0.8 })
     }
     shake(0.38)
-    sfx.explode()
+    if (z.owner.kind === 'hero') slam(1.2, 0.09)
+    sfx.meteorImpact()
+    return m
   } else if (z.style === 'rain') {
     if (hasFx('arrow_rain:pulse')) cueAt('arrow_rain:pulse', 'volleyHit', z.x, z.z, z.radius)
     else ring(z.x, z.z, z.color, z.radius * 0.5, z.radius, 0.3)
@@ -1044,6 +1085,7 @@ function zonePulse(z: Zone) {
     if (hasFx('sacred_domain:pulse')) cueAt('sacred_domain:pulse', 'holyPulse', z.x, z.z, z.radius)
     else ring(z.x, z.z, z.color, 0.4, z.radius, 0.5)
   }
+  return undefined
 }
 
 /** 範圍技能對還沒開打的怪的有效半徑比例 */
@@ -1059,7 +1101,7 @@ function updateZones(dt: number) {
     meteorWarn(z)
     if (z.tickTimer <= 0) {
       z.tickTimer += z.tick
-      zonePulse(z)
+      const impact = zonePulse(z)
       for (const u of combat.units) {
         if (!u.alive) continue
         const d = Math.hypot(u.x - z.x, u.z - z.z)
@@ -1068,7 +1110,7 @@ function updateZones(dt: number) {
         const reach = u.team === 'enemy' && u.targetId === null ? z.radius * IDLE_ZONE_REACH : z.radius + u.radius
         if (d > reach) continue
         if (u.team === 'enemy') {
-          if (z.power) damage(z.owner, u, z.power)
+          if (z.power) damage(z.owner, u, z.power, false, false, impact)
           if (z.slow) u.slow = Math.max(u.slow, z.slow)
         } else if (z.heal) heal(u, u.maxHp * z.heal)
       }
@@ -1178,16 +1220,11 @@ export function updateCombat(dt: number) {
   updateZones(dt)
   updateSpores(dt)
 
-  // 增益光環：身上有增益的隊友持續冒出對應顏色的光點
+  // 增益光環：身上有增益的隊友持續冒出光點，每種增益的動態不同（看得出是哪一種）
   auraTimer += dt
   if (auraTimer > 0.07) {
     auraTimer = 0
-    for (const u of party) {
-      for (const b of u.buffs) {
-        const a = Math.random() * Math.PI * 2
-        emit(u.x + Math.cos(a) * 0.45, 0.1 + Math.random() * 0.3, u.z + Math.sin(a) * 0.45, BUFF_COLOR[b.stat], { vy: 1.4 + Math.random(), life: 0.7, size: 0.07 })
-      }
-    }
+    for (const u of party) for (const b of u.buffs) buffAura(u, b.stat)
   }
   updateFx(dt)
   updateDrops(dt)

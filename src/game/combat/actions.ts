@@ -7,13 +7,15 @@ import { runtime } from '../runtime'
 import { DEMO_SKILLS } from '../../skills/demoSkills'
 import { hasFx } from '../../skills/skillFx'
 import { inArc } from '../../skills/hitTest'
+import { METEOR_FALL } from '../../vfx/cues'
 import { rollDamage } from './damageCalc'
 import { burst, emit, flash, pillar, ring, shake, slash } from './fx'
+import { HIT_FLASH, hitFeel, hitStop, knockback, slam } from './feel'
 import { onEnemyKilled } from './rewards'
 import { cueAt, playFx, playImpact, playSkill } from './skillRunner'
 import { resolveCollisions } from '../../systems/collision'
 import { addFloater, combat, dist, removeBuffs, unitById } from './state'
-import type { CastResult, Spore, Unit } from './types'
+import type { CastResult, Projectile, Spore, Unit } from './types'
 
 export const BUFF_COLOR: Record<BuffStat, string> = {
   atkSpeed: '#9dff8a',
@@ -128,8 +130,10 @@ export function kill(u: Unit) {
     flash(u.x, 0.45, u.z, '#ffffff', 1.6, 0.2)
     ring(u.x, u.z, u.color, 0.3, 2.4, 0.45)
     shake(0.22)
-    combat.hitStop = Math.max(combat.hitStop, 0.07)
-    if (audible(u)) sfx.kill()
+    if (audible(u)) {
+      hitStop(0.08, true)
+      sfx.kill()
+    }
   } else {
     addFloater(u, '倒下', '#ff7a7a', true)
     burst(u.x, 0.8, u.z, '#ff7a7a', 14, 3, { up: 3 })
@@ -139,8 +143,9 @@ export function kill(u: Unit) {
 /**
  * 造成傷害：數字由 damageCalc.ts 計算，這裡套用到單位上並給打擊回饋。
  * ownFx = true：命中特效由技能特效系統（技能時間軸的命中反應）負責，這裡不畫通用的火花與閃光。
+ * from：擊退的源頭（隕石落點）；省略時從攻擊者往外推。
  */
-export function damage(src: Unit, dst: Unit, power: number, heavy = false, ownFx = false) {
+export function damage(src: Unit, dst: Unit, power: number, heavy = false, ownFx = false, from?: { x: number; z: number }) {
   if (!dst.alive) return
   // 安全區內的隊伍打不到野怪（避免站在村裡隔空刷怪）；事件怪物不受限
   if (src.team === 'party' && dst.team === 'enemy' && dst.respawns && safeAt(src.x, src.z)) return
@@ -169,7 +174,7 @@ export function damage(src: Unit, dst: Unit, power: number, heavy = false, ownFx
       addFloater(src, `${back}`, '#ffcf6b', false, 1.5)
     }
   }
-  dst.hitFlash = 0.18
+  dst.hitFlash = HIT_FLASH
   addFloater(
     dst,
     crit ? `${d}!` : `${d}`,
@@ -178,12 +183,12 @@ export function damage(src: Unit, dst: Unit, power: number, heavy = false, ownFx
     dst.team === 'enemy' ? 1.1 : 1.7,
   )
 
-  // 打擊回饋：命中火花、閃光、擊退、音效；主角參與時加鏡頭震動與頓幀
+  // 打擊回饋：命中火花、閃光、擊退、音效；主角參與時加頓幀與鏡頭踢（feel.ts）
   const strong = crit || heavy || power >= 1.8
   const y = dst.team === 'enemy' ? 0.45 : 0.9
   const color = attackColor(src)
-  const kx = dst.x - src.x
-  const kz = dst.z - src.z
+  const kx = dst.x - (from ?? src).x
+  const kz = dst.z - (from ?? src).z
   const kd = Math.hypot(kx, kz) || 1
   if (!ownFx) {
     burst(dst.x, y, dst.z, color, strong ? 14 : 7, strong ? 5 : 3.2, { up: 2.5, size: strong ? 0.12 : 0.085 })
@@ -193,15 +198,10 @@ export function damage(src: Unit, dst: Unit, power: number, heavy = false, ownFx
   if (dst.team === 'enemy') {
     // 城堡的 Boss 不會被擊退：遠程 Boss 不會自己走回來，會一路被推出地盤、回去補滿血
     const push = dst.castle && dst.tier === 'boss' ? 0 : Math.min(0.55, 0.14 + power * 0.1) * (crit ? 1.4 : 1)
-    dst.x += (kx / kd) * push
-    dst.z += (kz / kd) * push
+    knockback(dst, kx / kd, kz / kd, push)
     dst.squash = 1
   }
-  const heroInvolved = src.kind === 'hero' || dst.kind === 'hero'
-  if (heroInvolved) {
-    shake(strong ? 0.2 : 0.08)
-    if (src.kind === 'hero' && (strong || !src.ranged)) combat.hitStop = Math.max(combat.hitStop, strong ? 0.07 : 0.035)
-  } else if (strong) shake(0.06)
+  hitFeel(src, dst, kx / kd, kz / kd, strong)
   if (audible(dst)) dst.team === 'party' ? sfx.hurt() : sfx.hit(strong)
 
   // 被打的怪物若還沒有目標，就鎖定攻擊者
@@ -279,11 +279,11 @@ export function enemyShot(u: Unit, t: Unit, power: number, color: string, delay 
   if (audible(u)) sfx.shoot(true)
 }
 
-function spawnProjectile(u: Unit, t: Unit, power: number, delay: number, pierce: boolean, splash: number, big: boolean, vfx?: string) {
+function spawnProjectile(u: Unit, t: Unit, power: number, delay: number, pierce: boolean, splash: number, big: boolean, vfx?: string): Projectile {
   const d = dist(u, t) || 1
   // 弓箭手的箭都套用「弓箭射擊」的拖尾與命中特效
   const fx = vfx ?? (u.classId === 'archer' ? 'archer_shot' : undefined)
-  combat.projectiles.push({
+  const p: Projectile = {
     owner: u,
     targetId: pierce ? null : t.id,
     x: u.x,
@@ -300,8 +300,13 @@ function spawnProjectile(u: Unit, t: Unit, power: number, delay: number, pierce:
     color: CLASSES[u.classId!].attack.color,
     big,
     vfx: fx,
-  })
+  }
+  combat.projectiles.push(p)
+  return p
 }
+
+/** 暗殺者普攻左右交替：記住每個暗殺者上一刀是哪一邊 */
+const lastSide = new WeakMap<Unit, boolean>()
 
 /** 戰士斬擊的命中判定：刀光掃到時，目標還在前方扇形內才算打中 */
 function warriorHit(u: Unit, t: Unit) {
@@ -324,6 +329,39 @@ export function basicAttack(u: Unit, t: Unit) {
   }
   if (u.team === 'party' && u.classId === 'archer') {
     playSkill('archer_shot', u, t, { onLaunch: () => t.alive && spawnProjectile(u, t, 1, 0, false, 0, false) })
+    return
+  }
+  if (u.team === 'party' && u.classId === 'mage') {
+    // 法師普攻：小火球（skillFx.ts 的 mage_bolt）
+    playSkill('mage_bolt', u, t, { onLaunch: () => t.alive && spawnProjectile(u, t, 1, 0, false, 0, false, 'mage_bolt') })
+    return
+  }
+  if (u.team === 'party' && u.classId === 'cleric') {
+    // 聖者普攻：聖光彈（skillFx.ts 的 cleric_bolt）
+    playSkill('cleric_bolt', u, t, { onLaunch: () => t.alive && spawnProjectile(u, t, 1, 0, false, 0, false, 'cleric_bolt') })
+    return
+  }
+  if (u.team === 'party' && u.classId === 'apothecary') {
+    // 藥師普攻：丟藥瓶的動作比較長，藥瓶在出手那一刻（約 0.5 秒）才飛出去，飛得比較慢、畫拋物線
+    playSkill('potion_toss', u, t, {
+      onLaunch: () => {
+        if (t.alive) spawnProjectile(u, t, 1, 0, false, 0, false, 'potion_toss').speed = 12
+      },
+    })
+    return
+  }
+  if (u.team === 'party' && u.classId === 'assassin') {
+    // 暗殺者普攻：左右交替的快斬，刀光掃到時目標還在身邊才算打中
+    const right = !lastSide.get(u)
+    lastSide.set(u, right)
+    const id = right ? 'assassin_slash_r' : 'assassin_slash'
+    playSkill(id, u, t, {
+      onHit: () => {
+        if (!u.alive || !t.alive || dist(u, t) > u.range + t.radius + 0.8) return
+        damage(u, t, 1, false, true)
+        playImpact(id, u, t)
+      },
+    })
     return
   }
   if (u.ranged) {
@@ -459,7 +497,8 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
         time: 0,
         duration: e.duration,
         tick: e.tick,
-        tickTimer: 0.15,
+        // 隕石：第一顆也要從天上落完一整段才砸地
+        tickTimer: e.style === 'meteor' ? METEOR_FALL + 0.05 : 0.15,
         power: (e.power ?? 0) * mul,
         heal: (e.heal ?? 0) * healMul,
         slow: e.slow ?? 0,
@@ -570,7 +609,7 @@ function applyEffect(u: Unit, t: Unit | undefined, e: SkillEffect, idx: number, 
             burst(t.x, 0.4, t.z, '#c9f27a', 34, 7, { up: 5, gravity: 10, size: 0.13, life: 0.7 })
           }
           shake(u.kind === 'hero' ? 0.4 : 0.2)
-          combat.hitStop = Math.max(combat.hitStop, 0.08)
+          if (u.kind === 'hero') slam(0.8, 0.08)
           if (audible(u)) sfx.explode()
           for (const en of enemies()) {
             const reach = en === t ? Infinity : en.targetId === null ? r * 0.5 : r + en.radius
@@ -668,6 +707,8 @@ export function castSkill(u: Unit, idx: number): CastResult {
       burst(u.x, 0.3, u.z, '#ffe9a8', 30, 4.5, { up: 6, gravity: 5, size: 0.11, life: 0.9 })
     }
     shake(u.kind === 'hero' ? 0.3 : 0.14)
+    // 主角放必殺技：鏡頭往前一推、短暫停格，讓起手有「大招來了」的感覺
+    if (u.kind === 'hero') slam(0.7, 0.05)
     if (audible(u)) sfx.ultimate()
   } else if (audible(u)) sfx.cast()
 

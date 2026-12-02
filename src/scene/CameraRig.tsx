@@ -375,6 +375,20 @@ export function CameraRig() {
       camera.position.z += (Math.random() - 0.5) * amp
       runtime.shake *= Math.exp(-dt * 9)
     } else runtime.shake = 0
+    // 鏡頭踢（feel.ts）：瞬間推開再彈回。鏡頭往反方向移 = 畫面內容往攻擊方向推；遠景時加大，維持畫面上的幅度
+    const kk = runtime.kick
+    if (kk.x || kk.y || kk.z || kk.zoom) {
+      const sc = 0.5 + c.eff * 0.045
+      camera.position.x -= kk.x * sc + dx * kk.zoom * sc
+      camera.position.y += kk.y * sc - dy * kk.zoom * sc
+      camera.position.z -= kk.z * sc + dz * kk.zoom * sc
+      const f = Math.exp(-dt * 16)
+      kk.x *= f
+      kk.y *= f
+      kk.z *= f
+      kk.zoom *= Math.exp(-dt * 11)
+      if (Math.abs(kk.x) + Math.abs(kk.y) + Math.abs(kk.z) + kk.zoom < 0.002) Object.assign(kk, { x: 0, y: 0, z: 0, zoom: 0 })
+    }
 
     runtime.cam.yaw = c.yaw
     runtime.cam.dist = c.dist

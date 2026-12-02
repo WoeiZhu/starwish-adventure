@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { modelUrl } from '../data/appearance'
 import { enemyAt, hero } from '../game/combat/state'
+import { animDt, flashGlow } from '../game/combat/feel'
 import type { Unit } from '../game/combat/types'
 import { runtime } from '../game/runtime'
 import { useGame } from '../game/store'
@@ -394,7 +395,7 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
     if (useGame.getState().paused) return
     const u = enemyAt(slot)
     const s = st.current
-    const dt = Math.min(dtRaw, 0.05)
+    const dt = animDt(Math.min(dtRaw, 0.05)) // 頓幀時動作一起停住
     if (!u) {
       root.current.visible = false
       return
@@ -514,7 +515,7 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
     const castleBoss = u.castle !== null && u.castle !== 'minion'
     if (castleBoss) _tint.set(u.color)
     const emissive = flashing ? WHITE : u.enraged ? RAGE : castleBoss ? _tint : BLACK
-    const intensity = flashing ? 0.7 : u.enraged ? 0.35 : castleBoss ? 0.07 + Math.sin(performance.now() / 600) * 0.03 : 0
+    const intensity = flashing ? flashGlow(u.hitFlash) : u.enraged ? 0.35 : castleBoss ? 0.07 + Math.sin(performance.now() / 600) * 0.03 : 0
     const tintKey = u.color + u.tier + (u.castle ?? '')
     const retint = s.color !== tintKey
     if (retint) s.color = tintKey

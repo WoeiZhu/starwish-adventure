@@ -53,6 +53,7 @@ export class ParticleLayer {
     blending: THREE.Blending,
     core: number,
     renderOrder: number,
+    hard = 0,
   ) {
     const quad = new THREE.PlaneGeometry(1, 1)
     const geo = new THREE.InstancedBufferGeometry()
@@ -74,7 +75,7 @@ export class ParticleLayer {
     geo.setAttribute('iVel', this.aVel)
     geo.instanceCount = 0
     this.geo = geo
-    this.mesh = new THREE.Mesh(geo, particleMaterial(blending, core))
+    this.mesh = new THREE.Mesh(geo, particleMaterial(blending, core, hard))
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = renderOrder
     this.mesh.visible = false

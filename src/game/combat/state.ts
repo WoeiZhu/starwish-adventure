@@ -129,6 +129,8 @@ function baseUnit(id: string, kind: UnitKind, name: string, x: number, z: number
     attackAnim: 0,
     hitFlash: 0,
     squash: 0,
+    kbx: 0,
+    kbz: 0,
     ai: { path: null, repath: 0, blocked: 0, wander: Math.random() * 3, wx: x, wz: z, returning: false, kite: 0, kiteCd: 0 },
   }
 }

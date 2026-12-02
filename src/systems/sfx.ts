@@ -123,6 +123,44 @@ export const sfx = {
     tone('sine', 660, 990, 0.18, 0.16)
     tone('sine', 990, 1320, 0.22, 0.12, 0.08)
   },
+  /** 法師普攻：小火球噴出的呼嘯 */
+  fireBolt() {
+    if (!ready('fireBolt', 0.05)) return
+    noise(0.14, 0.3, 1800, 600)
+    tone('sine', 360, 620, 0.1, 0.1)
+  },
+  /** 小火球命中：悶悶的一聲小爆 */
+  firePop() {
+    if (!ready('firePop', 0.06)) return
+    noise(0.18, 0.45, 1500, 160, 'lowpass')
+  },
+  /** 聖光彈命中：清脆的鈴聲 */
+  chime() {
+    if (!ready('chime', 0.06)) return
+    tone('sine', 1320, 1500, 0.16, 0.1)
+    tone('sine', 1980, 2100, 0.2, 0.06, 0.04)
+  },
+  /** 藥瓶碎裂：玻璃的清脆聲加一點水聲 */
+  glass() {
+    if (!ready('glass', 0.06)) return
+    noise(0.12, 0.3, 5000, 2500, 'highpass')
+    tone('triangle', 2600, 2000, 0.08, 0.08)
+    tone('triangle', 3400, 2900, 0.06, 0.06, 0.03)
+    noise(0.18, 0.25, 900, 300, 'bandpass', 0.02)
+  },
+  /** 隕石從天上落下：由高往低的呼嘯 */
+  meteorFall() {
+    if (!ready('meteorFall', 0.2)) return
+    noise(0.42, 0.22, 3400, 500)
+    tone('sine', 1100, 260, 0.42, 0.07)
+  },
+  /** 隕石落地：比一般爆炸更低、更長的轟隆聲 */
+  meteorImpact() {
+    if (!ready('meteorImpact', 0.15)) return
+    noise(0.8, 1, 1100, 50, 'lowpass')
+    noise(0.25, 0.35, 4000, 900, 'highpass')
+    tone('sine', 95, 28, 0.7, 0.6)
+  },
   explode() {
     if (!ready('explode', 0.08)) return
     noise(0.4, 0.8, 900, 80, 'lowpass')

@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { ParticleLayer, type ParticleSpawn } from './particles'
 import { SlotPool, type Pooled } from './pool'
-import { BUDGETS, MAX_ADD_PARTICLES, MAX_ALPHA_PARTICLES, MAX_TRAIL_POINTS, type VfxQuality } from './quality'
+import { BUDGETS, MAX_ADD_PARTICLES, MAX_ALPHA_PARTICLES, MAX_DARK_PARTICLES, MAX_TRAIL_POINTS, type VfxQuality } from './quality'
 import { circleMaterial, haloMaterial, pillarMaterial, ringMaterial, slashMaterial, trailMaterial } from './shaders'
 import type { FxParams } from './types'
 
@@ -20,7 +20,7 @@ export function col(c: string) {
 
 // ── 共用幾何體 ──
 // 刀光掃過的角度：從右手側掃到左手側（太大會繞到背後）
-const SLASH_ARC = THREE.MathUtils.degToRad(150)
+export const SLASH_ARC = THREE.MathUtils.degToRad(150)
 function slashGeometry(inner = 0.45, segs = 40) {
   const pos: number[] = []
   const uv: number[] = []
@@ -97,7 +97,10 @@ interface ModelKind {
   pool: SlotPool<ModelItem>
 }
 
-export type TrackStyle = 'arrow' | 'fireball'
+/** meteor = 放大的火球（隕石風暴從天上落下的那一顆）；orb = 聖光彈；flask = 藥瓶（只畫拖尾與水滴） */
+export type TrackStyle = 'arrow' | 'fireball' | 'meteor' | 'orb' | 'flask'
+/** 隕石相對火球的大小 */
+const METEOR_SCALE = 2.6
 
 /** 跟著投射物飛的特效：拖尾＋（可選）本體，release 後拖尾自然縮短消失 */
 export interface Tracker {
@@ -107,6 +110,10 @@ export interface Tracker {
   x: number
   y: number
   z: number
+  /** 上一幀的位置：火星沿著這一幀飛過的線段噴，快的投射物才不會變成一串珠子 */
+  lx: number
+  ly: number
+  lz: number
   yaw: number
   trail: TrailItem | null
   orb: OrbItem | null
@@ -149,6 +156,8 @@ export interface BurstOpts {
   /** 出生位置的隨機半徑 */
   spread?: number
   add?: boolean
+  /** 用深色粒子層（暗影、黑煙）；和 add 二擇一 */
+  dark?: boolean
   /** 只往這個方向噴（弧度）與錐角 */
   dir?: number
   cone?: number
@@ -161,6 +170,8 @@ export class VfxWorld {
   /** 加亮與一般混合的粒子層 */
   readonly add: ParticleLayer
   readonly soft: ParticleLayer
+  /** 深色粒子層：一般混合但中心不混白、邊緣較實（soft 層的白色核心會把暗色變成灰點） */
+  readonly dark: ParticleLayer
   private readonly slashes: SlotPool<SlashItem>
   private readonly trails: SlotPool<TrailItem>
   private readonly circles: SlotPool<CircleItem>
@@ -179,7 +190,9 @@ export class VfxWorld {
     const b = BUDGETS[quality]
     this.soft = new ParticleLayer(MAX_ALPHA_PARTICLES, b.alphaParticles, THREE.NormalBlending, 0.35, 30)
     this.add = new ParticleLayer(MAX_ADD_PARTICLES, b.addParticles, THREE.AdditiveBlending, 0.8, 31)
-    this.root.add(this.soft.mesh, this.add.mesh)
+    // 深色層先畫（暗影在下、亮光疊在上面）
+    this.dark = new ParticleLayer(MAX_DARK_PARTICLES, b.darkParticles, THREE.NormalBlending, 0, 29, 0.55)
+    this.root.add(this.dark.mesh, this.soft.mesh, this.add.mesh)
 
     const meshItem = <T extends MeshItem>(geo: THREE.BufferGeometry, mat: THREE.ShaderMaterial, order: number, extra: Omit<T, keyof MeshItem>) => {
       const mesh = new THREE.Mesh(geo, mat)
@@ -203,6 +216,7 @@ export class VfxWorld {
     const b = BUDGETS[q]
     this.soft.budget = b.alphaParticles
     this.add.budget = b.addParticles
+    this.dark.budget = b.darkParticles
     this.slashes.cap = b.slashes
     this.trails.cap = b.trails
     this.circles.cap = b.circles
@@ -224,8 +238,9 @@ export class VfxWorld {
   }
 
   // ── 粒子 ──
-  particle(o: ParticleSpawn, add = false) {
-    ;(add ? this.add : this.soft).spawn(o)
+  /** add＝true 加亮層、'dark' 深色層、false 一般層 */
+  particle(o: ParticleSpawn, add: boolean | 'dark' = false) {
+    ;(add === 'dark' ? this.dark : add ? this.add : this.soft).spawn(o)
   }
 
   burst(o: BurstOpts) {
@@ -255,7 +270,7 @@ export class VfxWorld {
           stretch: o.stretch,
           alpha: o.alpha,
         },
-        o.add,
+        o.dark ? 'dark' : !!o.add,
       )
     }
   }
@@ -281,7 +296,7 @@ export class VfxWorld {
   }
 
   /** 球形閃光：一顆很大、很短命的粒子 */
-  flash(x: number, y: number, z: number, color: string, size: number, life = 0.16, add = true) {
+  flash(x: number, y: number, z: number, color: string, size: number, life = 0.16, add: boolean | 'dark' = true) {
     this.particle({ x, y, z, life, size: size * 0.5, size1: size, color: col(color), alpha: 1 }, add)
   }
 
@@ -517,24 +532,28 @@ export class VfxWorld {
    * 有登記 modelKey 的模型時，本體用模型。
    */
   track(style: TrackStyle, p: FxParams, x: number, y: number, z: number, yaw: number, body: boolean, modelKey?: string, modelScale = 1): Tracker {
-    const s = p.size
+    const s = p.size * (style === 'meteor' ? METEOR_SCALE : 1)
     let tr = this.trackers.find((t) => !t.alive)
     if (!tr) {
-      tr = { alive: false, style, p, x, y, z, yaw, trail: null, orb: null, model: null, emit: 0 }
+      tr = { alive: false, style, p, x, y, z, lx: x, ly: y, lz: z, yaw, trail: null, orb: null, model: null, emit: 0 }
       this.trackers.push(tr)
     }
     tr.alive = true
     tr.style = style
     tr.p = p
-    tr.x = x
-    tr.y = y
-    tr.z = z
+    tr.x = tr.lx = x
+    tr.y = tr.ly = y
+    tr.z = tr.lz = z
     tr.yaw = yaw
     tr.emit = 0
-    tr.trail =
-      style === 'fireball'
-        ? this.trailStart(x, y, z, 0.42 * s, p.color, p.color2, 0.9)
-        : this.trailStart(x, y, z, 0.17 * s, p.color2, p.color, 1)
+    const fire = style === 'fireball' || style === 'meteor'
+    tr.trail = fire
+      ? this.trailStart(x, y, z, 0.42 * s, p.color, p.color2, 0.9)
+      : style === 'orb'
+        ? this.trailStart(x, y, z, 0.3 * s, p.color2, p.color, 0.85)
+        : style === 'flask'
+          ? this.trailStart(x, y, z, 0.12 * s, p.color2, p.color, 0.6)
+          : this.trailStart(x, y, z, 0.17 * s, p.color2, p.color, 1)
     tr.orb = null
     tr.model = null
     if (body) {
@@ -546,12 +565,14 @@ export class VfxWorld {
         orb.alive = true
         orb.age = 0
         orb.group.visible = true
-        const fire = style === 'fireball'
-        orb.core.scale.set(fire ? 0.13 * s : 0.03 * s, fire ? 0.13 * s : 0.03 * s, fire ? 0.13 * s : 0.42 * s)
-        orb.coreMat.color.copy(col(fire ? '#ffe7a0' : p.color2))
+        // 火球、聖光彈是一顆發光的球；箭是細長的光棒
+        const glow = style !== 'arrow'
+        const r = (fire ? 0.13 : 0.11) * s
+        orb.core.scale.set(glow ? r : 0.03 * s, glow ? r : 0.03 * s, glow ? r : 0.42 * s)
+        orb.coreMat.color.copy(col(fire ? '#ffe7a0' : glow ? '#ffffff' : p.color2))
         orb.haloMat.uniforms.uColor.value.copy(col(p.color))
-        orb.haloMat.uniforms.uSize.value = (fire ? 0.72 : 0.22) * s
-        orb.haloMat.uniforms.uAlpha.value = fire ? 0.95 : 0.7
+        orb.haloMat.uniforms.uSize.value = (fire ? 0.72 : glow ? 0.6 : 0.22) * s
+        orb.haloMat.uniforms.uAlpha.value = glow ? 0.95 : 0.7
         tr.orb = orb
       }
     }
@@ -564,6 +585,9 @@ export class VfxWorld {
     const dx = x - tr.x
     const dz = z - tr.z
     if (dx * dx + dz * dz > 1e-6) tr.yaw = Math.atan2(dx, dz)
+    tr.lx = tr.x
+    tr.ly = tr.y
+    tr.lz = tr.z
     tr.x = x
     tr.y = y
     tr.z = z
@@ -599,19 +623,47 @@ export class VfxWorld {
 
   private updateTracker(tr: Tracker, dt: number) {
     const p = tr.p
-    const s = p.size
+    const meteor = tr.style === 'meteor'
+    const s = p.size * (meteor ? METEOR_SCALE : 1)
     tr.emit += dt
-    if (tr.style === 'fireball') {
-      // 火球：持續噴出火星與少量煙
-      const step = 1 / (70 * this.spawnScale)
+    // 這一幀飛過的線段上隨機一點（加一點散開）
+    const along = (r: number) => {
+      const f = Math.random()
+      return {
+        x: tr.lx + (tr.x - tr.lx) * f + (Math.random() - 0.5) * r,
+        y: tr.ly + (tr.y - tr.ly) * f + (Math.random() - 0.5) * r,
+        z: tr.lz + (tr.z - tr.lz) * f + (Math.random() - 0.5) * r,
+      }
+    }
+    if (tr.style === 'orb') {
+      // 聖光彈：灑出往上飄、閃爍的小光點，光暈緩緩脈動
+      const step = 1 / (45 * this.spawnScale)
       while (tr.emit > step) {
         tr.emit -= step
-        const r = 0.12 * s
+        const at = along(0.12 * s)
+        this.particle(
+          { ...at, vx: (Math.random() - 0.5) * 0.6, vy: 0.3 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.6, life: 0.4 + Math.random() * 0.2, size: 0.1 * s, size1: 0.02 * s, color: col('#ffffff'), color2: col(p.color), drag: 2 },
+          true,
+        )
+      }
+      if (tr.orb) tr.orb.haloMat.uniforms.uSize.value = 0.6 * s * (1 + Math.sin(this.time * 14) * 0.12)
+    } else if (tr.style === 'flask') {
+      // 藥瓶：一路滴下的藥水滴（有重力），偶爾冒出一顆亮亮的泡泡
+      const step = 1 / (30 * this.spawnScale)
+      while (tr.emit > step) {
+        tr.emit -= step
+        const at = along(0.08 * s)
+        this.particle({ ...at, vy: 0.2, life: 0.4, size: 0.13 * s, size1: 0.04 * s, color: col(p.color), color2: col(p.color2), gravity: 5, drag: 0.5, alpha: 0.9 })
+        if (Math.random() < 0.3) this.particle({ ...at, vy: 0.4, life: 0.35, size: 0.11 * s, color: col(p.color2), color2: col(p.color), drag: 1 }, true)
+      }
+    } else if (tr.style !== 'arrow') {
+      // 火球：持續噴出火星與少量煙（隕石噴得更密、煙更多）
+      const step = 1 / ((meteor ? 240 : 70) * this.spawnScale)
+      while (tr.emit > step) {
+        tr.emit -= step
         this.particle(
           {
-            x: tr.x + (Math.random() - 0.5) * r,
-            y: tr.y + (Math.random() - 0.5) * r,
-            z: tr.z + (Math.random() - 0.5) * r,
+            ...along(0.12 * s),
             vx: (Math.random() - 0.5) * 0.8,
             vy: 0.6 + Math.random() * 0.9,
             vz: (Math.random() - 0.5) * 0.8,
@@ -624,8 +676,9 @@ export class VfxWorld {
           },
           true,
         )
-        if (Math.random() < 0.25)
-          this.particle({ x: tr.x, y: tr.y, z: tr.z, vy: 0.5, life: 0.7, size: 0.18 * s, size1: 0.5 * s, color: col('#8a7a74'), alpha: 0.35, drag: 1 })
+        if (Math.random() < (meteor ? 0.2 : 0.25))
+          // 隕石的煙用深色層才是真的黑煙（一般層會變淡灰）
+          this.particle({ x: tr.x, y: tr.y, z: tr.z, vy: 0.5, life: meteor ? 1 : 0.7, size: 0.18 * s, size1: 0.5 * s, color: col(meteor ? '#5f514c' : '#8a7a74'), alpha: meteor ? 0.45 : 0.35, drag: 1 }, meteor ? 'dark' : false)
       }
       if (tr.orb) {
         // 火焰閃爍
@@ -637,15 +690,20 @@ export class VfxWorld {
       const step = 1 / (22 * this.spawnScale)
       while (tr.emit > step) {
         tr.emit -= step
-        this.particle({ x: tr.x, y: tr.y, z: tr.z, vy: -0.2, life: 0.3, size: 0.07 * s, color: col(p.color2), color2: col(p.color), drag: 2 }, true)
+        this.particle({ x: tr.x, y: tr.y, z: tr.z, vy: -0.2, life: 0.3, size: 0.12 * s, color: col(p.color2), color2: col(p.color), drag: 2 }, true)
       }
     }
+    // 這一幀的線段噴完了：沒再移動時不要重複沿舊線段噴
+    tr.lx = tr.x
+    tr.ly = tr.y
+    tr.lz = tr.z
   }
 
   // ── 每幀更新 ──
   update(dt: number, camera: THREE.Camera) {
     this.time += dt
     const cam = camera.getWorldPosition(this.tmp.cam)
+    this.dark.update(dt)
     this.soft.update(dt)
     this.add.update(dt)
     this.slashes.forEachAlive((it) => {
@@ -720,6 +778,7 @@ export class VfxWorld {
 
   /** 換地圖、重新開始時清掉所有特效 */
   clear() {
+    this.dark.clear()
     this.soft.clear()
     this.add.clear()
     for (const pool of [this.slashes, this.circles, this.rings, this.pillars] as SlotPool<MeshItem>[]) pool.forEachAlive((it) => this.kill(it))
@@ -742,6 +801,7 @@ export class VfxWorld {
       o.visible = true
       temp.push(o)
     }
+    show(this.dark.mesh)
     show(this.soft.mesh)
     show(this.add.mesh)
     for (const pool of [this.slashes, this.circles, this.rings, this.pillars] as SlotPool<MeshItem>[]) {
@@ -764,7 +824,8 @@ export class VfxWorld {
       softBudget: this.soft.budget,
       add: this.add.count,
       addBudget: this.add.budget,
-      dropped: this.soft.dropped + this.add.dropped,
+      dark: this.dark.count,
+      dropped: this.soft.dropped + this.add.dropped + this.dark.dropped,
       slashes: this.slashes.active,
       trails: this.trails.active,
       circles: this.circles.active,
@@ -788,6 +849,7 @@ export class VfxWorld {
 
   dispose() {
     this.clear()
+    this.dark.dispose()
     this.soft.dispose()
     this.add.dispose()
     for (const m of this.ownMaterials) m.dispose()
