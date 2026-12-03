@@ -1,4 +1,4 @@
-// 背景音樂切換：野外播草原曲、城鎮播城鎮曲；第一次點擊／按鍵後才會開始（瀏覽器規定）。
+// 背景音樂：進入遊戲後依地圖告訴 music.ts 要播哪種；第一次點擊／按鍵後才會開始（瀏覽器規定）。
 import { useEffect } from 'react'
 import { useGame } from '../game/store'
 import { setMusic, tryResumeMusic } from '../systems/music'
@@ -15,11 +15,11 @@ export function Music() {
       unlockAudio()
       tryResumeMusic()
     }
-    window.addEventListener('pointerdown', on)
-    window.addEventListener('keydown', on)
+    // 觸控裝置要到手指放開（pointerup／touchend）才算「使用者操作」，只聽 pointerdown 播不出音檔
+    const events = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const
+    for (const e of events) window.addEventListener(e, on, true)
     return () => {
-      window.removeEventListener('pointerdown', on)
-      window.removeEventListener('keydown', on)
+      for (const e of events) window.removeEventListener(e, on, true)
     }
   }, [])
   return null
