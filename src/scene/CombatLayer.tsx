@@ -134,7 +134,8 @@ function HpBar({ id, slot, height, width }: { id?: string; slot?: number; height
   )
 }
 
-const HAZARD_POOL = 12
+// 魔像狂暴的米字地裂一次就有 32 個圈；以前上限 12，超過的看不見卻會傷人
+const HAZARD_POOL = 64
 const HAZARD_RED = '#ff3b3b'
 
 /** 怪物範圍重擊的預兆：外圈標出範圍，內圈隨倒數填滿；毒霧生效後整圈變成淡綠色並慢慢淡出 */
@@ -147,12 +148,18 @@ function Hazards() {
       const z = combat.hazards[i]
       g.visible = !!z
       if (!z) continue
-      g.position.set(z.x, 0.1, z.z)
+      // 安全圈畫在紅圈上面；擴散波生效後只畫往外推的波前
+      const safe = z.shape === 'safe'
+      const wave = z.shape === 'wave' && z.delay <= 0
+      g.position.set(z.x, safe ? 0.16 : 0.1, z.z)
       const fill = g.children[1] as THREE.Mesh
       const k = 1 - Math.max(0, z.delay) / z.total
       const color = z.color ?? HAZARD_RED
+      g.children[0].visible = !wave
+      fill.visible = !wave
+      for (const c of g.children) c.renderOrder = safe ? 3 : 0
       g.children[0].scale.setScalar(z.radius)
-      g.children[2].scale.setScalar(z.radius)
+      g.children[2].scale.setScalar(wave ? Math.max(0.01, z.front ?? 0) : z.radius)
       fill.scale.setScalar(Math.max(0.01, z.radius * k))
       for (const c of g.children) ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set(color)
       const lingering = z.delay <= 0 && z.linger !== undefined
@@ -166,7 +173,7 @@ function Hazards() {
   return (
     <>
       {Array.from({ length: HAZARD_POOL }, (_, i) => (
-        <group key={i} ref={(g) => void (refs.current[i] = g)} visible={false}>
+        <group key={i} ref={(g) => void (refs.current[i] = g)} visible={false} userData={{ hazard: true }}>
           <mesh rotation={[-Math.PI / 2, 0, 0]}>
             <circleGeometry args={[1, 40]} />
             <meshBasicMaterial color="#ff3b3b" transparent opacity={0.16} depthWrite={false} />
@@ -180,6 +187,45 @@ function Hazards() {
             <meshBasicMaterial color="#ff3b3b" transparent opacity={0.95} depthWrite={false} />
           </mesh>
         </group>
+      ))}
+    </>
+  )
+}
+
+const LINK_POOL = 9
+const LINK_COLOR = { leech: '#6dff9a', guard: '#b06bff', banner: '#ffb03a' } as const
+
+/** 城堡手下和 Boss 之間的連線：吸血（綠）、護盾（紫）、旗手（橘），一眼看出該先打誰 */
+function Links() {
+  const refs = useRef<(THREE.Mesh | null)[]>([])
+  useFrame((state) => {
+    let n = 0
+    for (const m of combat.units) {
+      if (n >= LINK_POOL) break
+      if (!m.alive || !m.link) continue
+      const b = unitById(m.link.to)
+      if (!b?.alive) continue
+      const mesh = refs.current[n++]
+      if (!mesh) continue
+      const dx = b.x - m.x
+      const dz = b.z - m.z
+      mesh.visible = true
+      mesh.position.set((m.x + b.x) / 2, 0.9, (m.z + b.z) / 2)
+      mesh.rotation.set(0, Math.atan2(dx, dz), 0)
+      mesh.scale.set(0.09, 0.09, Math.hypot(dx, dz))
+      const mat = mesh.material as THREE.MeshBasicMaterial
+      mat.color.set(LINK_COLOR[m.link.kind])
+      mat.opacity = 0.55 + Math.sin(state.clock.elapsedTime * 8 + n) * 0.25
+    }
+    for (let i = n; i < LINK_POOL; i++) if (refs.current[i]) refs.current[i]!.visible = false
+  })
+  return (
+    <>
+      {Array.from({ length: LINK_POOL }, (_, i) => (
+        <mesh key={i} ref={(m) => void (refs.current[i] = m)} visible={false} renderOrder={12}>
+          <boxGeometry args={[1, 1, 1]} />
+          <meshBasicMaterial transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+        </mesh>
       ))}
     </>
   )
@@ -575,6 +621,7 @@ export function CombatLayer() {
         <HpBar key={i} slot={i} height={1.15} width={1} />
       ))}
       <Hazards />
+      <Links />
       <TargetRing />
       <WithFallback fallback={<Projectiles />}>
         <ArrowProjectiles />

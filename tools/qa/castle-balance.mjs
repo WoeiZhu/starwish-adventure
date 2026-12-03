@@ -9,6 +9,8 @@ const LEVEL = Number(process.env.LEVEL ?? 10)
 const HERO = process.env.HERO ?? 'knight'
 const GEAR = Number(process.env.GEAR ?? 2)
 const DODGE = process.env.DODGE !== '0'
+/** TRACE=1：結果多一欄 loss（主角掉的血依招式分類，% 最大生命）、guardT（Boss 減傷秒數）、leechT（吸血蝠在場秒數） */
+const TRACE = process.env.TRACE === '1'
 const LIMIT = 300
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] })
@@ -57,8 +59,9 @@ async function open() {
 
 const fight = (page, id) =>
   page.evaluate(
-    async ({ id, LIMIT, DODGE, LEVEL }) => {
+    async ({ id, LIMIT, DODGE, LEVEL, TRACE }) => {
       const sw = window.__sw
+      const cb = TRACE ? await import('/src/game/combat/castleBoss.ts') : null
       const c = sw.combat
       const p = sw.progress
       const h = c.units[0]
@@ -99,10 +102,44 @@ const fight = (page, id) =>
       const alive = new Map(c.units.filter((u) => u.team === 'party').map((u) => [u.id, true]))
       boss.targetId = h.id
       let idle = 0
+      // TRACE：主角掉的血算到哪一招頭上（紅圈第一次出現時，記下 Boss 當時出的招）
+      const tag = new Map()
+      const loss = {}
+      let prevHz = []
+      let prevHp = h.hp
+      let guardT = 0
+      let leechT = 0
+      let onBoss = 0
+      let escT = 0
+      let minSum = 0
+      let hitT = 0
+      let lastBossHp = boss.hp
       while (c.time - t0 < LIMIT && boss.alive && h.alive && idle < 5) {
         await new Promise((res) => requestAnimationFrame(res))
         const dt = c.time - last
         last = c.time
+        if (TRACE) {
+          for (const z of c.hazards) if (!tag.has(z)) tag.set(z, z.owner === boss ? boss.move || 'basic' : 'minion')
+          const lost = prevHp - h.hp
+          if (lost > 0) {
+            const resolved = (p) => (!c.hazards.includes(p.z) || p.z.delay <= 0) && p.delay > 0
+            const hit = prevHz.find((p) => (p.z.shape === 'wave' && p.delay <= 0) || (resolved(p) && p.z.linger === undefined && (p.z.shape === 'pulse' || Math.hypot(h.x - p.x, h.z - p.z2) < p.r + 1.2)))
+            // 普攻：這一幀剛出手（attackAnim 剛設成 1）的是 Boss 還是手下；遠程的光彈晚一點才打到，算 other
+            const swing = (u) => u.alive && u.attackAnim > 0.85 && !u.ranged
+            const melee = swing(boss) ? 'boss-melee' : c.units.some((u) => u.castle === 'minion' && swing(u)) ? 'minion-melee' : 'shot/other'
+            const k = hit ? `${tag.get(hit.z)}:${hit.z.shape ?? (hit.z.linger !== undefined ? 'fire' : 'circle')}` : c.hazards.some((z) => z.linger !== undefined && z.delay <= 0 && Math.hypot(h.x - z.x, h.z - z.z) < z.radius + 0.5) ? 'fire' : melee
+            loss[k] = (loss[k] ?? 0) + lost / h.maxHp
+          }
+          prevHz = c.hazards.map((z) => ({ z, delay: z.delay, x: z.x, z2: z.z, r: z.radius }))
+          if ((cb.damageTakenMul?.(boss) ?? 1) < 1) guardT += dt // 舊版沒有這個函式
+          if (c.units.some((u) => u.alive && u.link?.kind === 'leech')) leechT += dt
+          // 時間花在哪：主角鎖定 Boss、在躲圈、場上手下數、Boss 有掉血的時間
+          if (h.targetId === boss.id) onBoss += dt
+          if (escaping) escT += dt
+          minSum += c.units.filter((u) => u.alive && u.castle === 'minion').length * dt
+          if (boss.hp < lastBossHp) hitT += dt
+          lastBossHp = boss.hp
+        }
         idle = boss.targetId === null ? idle + dt : 0
         heroLow = Math.min(heroLow, h.hp / h.maxHp)
         for (const u of c.units)
@@ -116,8 +153,20 @@ const fight = (page, id) =>
           potions++
           h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.45)
         }
+        prevHp = h.hp
         // 一般玩家的反應：看到紅圈約 0.45 秒後走出去（不翻滾）
-        const danger = DODGE && c.hazards.find((z) => z.owner.alive && z.total - z.delay > 0.45 && Math.hypot(h.x - z.x, h.z - z.z) < z.radius + 0.5)
+        // 晶核脈衝：走進最近的綠圈；擴散波太大走不出去，直接吃（不翻滾）；綠圈本身不是危險
+        const reacted = (z) => z.owner.alive && z.total - z.delay > 0.45
+        const pulse = DODGE && c.hazards.find((z) => z.shape === 'pulse' && reacted(z) && Math.hypot(h.x - z.x, h.z - z.z) < z.radius)
+        const safe = pulse && pulse.safes.reduce((a, s) => (Math.hypot(h.x - s.x, h.z - s.z) < Math.hypot(h.x - a.x, h.z - a.z) ? s : a))
+        if (safe && Math.hypot(h.x - safe.x, h.z - safe.z) > safe.r * 0.6) {
+          if (!escaping || !r.path || Math.hypot(r.path[0].x - safe.x, r.path[0].z - safe.z) > 0.1) {
+            r.approach = r.chase = false
+            r.path = [{ x: safe.x, z: safe.z }]
+            escaping = true
+          }
+        }
+        const danger = DODGE && !pulse && c.hazards.find((z) => reacted(z) && z.shape !== 'safe' && z.shape !== 'wave' && z.shape !== 'pulse' && Math.hypot(h.x - z.x, h.z - z.z) < z.radius + 0.5)
         if (danger && !escaping) {
           const d = Math.hypot(h.x - danger.x, h.z - danger.z)
           let best = null
@@ -126,7 +175,7 @@ const fight = (page, id) =>
             for (const rad of [2, 3.5, 5]) {
               const q = { x: h.x + Math.cos(a) * rad, z: h.z + Math.sin(a) * rad }
               if (sw.nav.isBlockedAt(q.x, q.z)) continue
-              if (c.hazards.some((z) => Math.hypot(q.x - z.x, q.z - z.z) < z.radius + 0.6)) continue
+              if (c.hazards.some((z) => z.shape !== 'safe' && z.shape !== 'wave' && z.shape !== 'pulse' && Math.hypot(q.x - z.x, q.z - z.z) < z.radius + 0.6)) continue
               const cost = rad + Math.hypot(q.x - boss.homeX, q.z - boss.homeZ) * 0.5
               if (!best || cost < best.cost) best = { ...q, cost }
             }
@@ -138,6 +187,17 @@ const fight = (page, id) =>
           }
         }
         if (escaping && !r.path) escaping = false
+        // 看了提示的玩家：先點和 Boss 連線的手下（吸血蝠、碎靈、旗手）
+        // 只追 Boss 附近的（追太遠會把 Boss 拉到脫戰）
+        const link = c.units.find((u) => u.alive && u.link && u.link.to === boss.id && Math.hypot(u.x - boss.x, u.z - boss.z) < 9)
+        if (link && !escaping && h.targetId !== link.id) {
+          h.targetId = link.id
+          r.chase = r.approach = true
+        } else if (!link && !escaping && Math.hypot(h.x - boss.x, h.z - boss.z) > 10 && h.targetId !== boss.id) {
+          // 被手下拉遠了：回去打 Boss（玩家不會一路追小怪追到 Boss 脫戰）
+          h.targetId = boss.id
+          r.chase = r.approach = true
+        }
         cast -= dt
         if (cast <= 0 && !escaping) {
           cast = 0.6
@@ -157,12 +217,13 @@ const fight = (page, id) =>
         // 超時的時候，看隊伍和 Boss 卡在什麼狀態
         ...(boss.alive && h.alive ? { stuck: { hero: [+h.x.toFixed(1), +h.z.toFixed(1)], boss: [+boss.x.toFixed(1), +boss.z.toFixed(1)], bossTarget: boss.targetId, heroTarget: h.targetId, retreat: c.retreat, escaping, path: !!r.path, hazards: c.hazards.length } } : {}),
         heroLow: Math.round(heroLow * 100),
+        ...(TRACE ? { loss: Object.fromEntries(Object.entries(loss).map(([k, v]) => [k, Math.round(v * 100)])), guardT: Math.round(guardT), leechT: Math.round(leechT), onBoss: Math.round(onBoss), escT: Math.round(escT), minions: +(minSum / Math.max(1, c.time - t0)).toFixed(1), hitT: Math.round(hitT) } : {}),
       }
       c.units = c.units.filter((u) => !u.castle)
       c.hazards.length = 0
       return out
     },
-    { id, LIMIT, DODGE, LEVEL },
+    { id, LIMIT, DODGE, LEVEL, TRACE },
   )
 
 const ids = (process.env.BOSS ?? 'boar,bat,crab,crystal,lizard,golem').split(',')

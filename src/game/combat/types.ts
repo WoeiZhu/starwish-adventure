@@ -63,6 +63,18 @@ export interface Unit {
   /** 原地動作中（蓄力衝撞、詠唱治療）：剩餘秒數，期間站著不動；結束時依 castKind 生效 */
   castT: number
   castKind: '' | 'hold' | 'heal' | 'roar'
+  /** 城堡 Boss：最近出的招（除錯、測試用）、魔像的階段（0、1、2）、狂暴後補召手下的倒數 */
+  move: string
+  phase: number
+  resummon: number
+  /** 巨蟹縮殼剩餘秒數（受到的傷害 −80%） */
+  shellT: number
+  /** 威嚇期間累積受到的傷害，達到 8% 最大生命就破招 */
+  breakDmg: number
+  /** 城堡手下和 Boss 的連線：吸血（替 Boss 回血）、護盾（Boss 減傷）、旗手（Boss 加攻）；to 是 Boss 的 id */
+  link: { kind: 'leech' | 'guard' | 'banner'; to: string } | null
+  /** 自爆蝠：靠近隊員就停下，倒數後自爆 */
+  bomber: boolean
 
   x: number
   z: number
@@ -231,6 +243,22 @@ export interface Hazard {
   dash?: boolean
   /** 衝撞時畫面播放的動作片段（預設 Charge） */
   dashClip?: string
+  /**
+   * 形狀（預設 circle）：
+   * - wave：倒數結束後，邊緣以 speed 往外擴散到 radius，波前經過時傷害一次
+   * - pulse：倒數結束時，打 radius 內、但不在任何 safes 裡的隊員
+   * - safe：綠色安全圈，只顯示、不造成傷害
+   */
+  shape?: 'circle' | 'wave' | 'pulse' | 'safe'
+  speed?: number
+  front?: number
+  hitIds?: string[]
+  safes?: { x: number; z: number; r: number }[]
+  /** 追蹤：倒數剩 lockAt 秒之前，圈跟著這個單位移動 */
+  follow?: Unit
+  lockAt?: number
+  /** 生效時呼叫（自爆蝠倒下）；圈的主人先倒下，圈直接移除、不會呼叫 */
+  onHit?: () => void
 }
 
 export interface Drop {

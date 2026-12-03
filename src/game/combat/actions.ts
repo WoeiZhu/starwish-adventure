@@ -8,6 +8,7 @@ import { DEMO_SKILLS } from '../../skills/demoSkills'
 import { hasFx } from '../../skills/skillFx'
 import { inArc } from '../../skills/hitTest'
 import { METEOR_FALL } from '../../vfx/cues'
+import { atkMul, damageTakenMul, intervalMul, onRoarDamage } from './castleBoss'
 import { rollDamage } from './damageCalc'
 import { burst, emit, flash, pillar, ring, shake, slash } from './fx'
 import { HIT_FLASH, hitFeel, hitStop, knockback, slam } from './feel'
@@ -30,7 +31,7 @@ const ENEMY_HIT = '#ff6b6b'
 const POISON = '#9be15d'
 
 const buffSum = (u: Unit, stat: BuffStat) => u.buffs.reduce((s, b) => (b.stat === stat ? s + b.amount : s), 0)
-export const atkOf = (u: Unit) => u.atk * (1 + buffSum(u, 'atk'))
+export const atkOf = (u: Unit) => u.atk * (1 + buffSum(u, 'atk')) * atkMul(u)
 export const defOf = (u: Unit) => u.def * (1 + buffSum(u, 'def'))
 export const intervalOf = (u: Unit) => u.interval / (1 + buffSum(u, 'atkSpeed'))
 /** 暴擊率：本身＋暗殺者的「影葉之心」 */
@@ -154,7 +155,7 @@ export function damage(src: Unit, dst: Unit, power: number, heavy = false, ownFx
   if (dst.team === 'enemy') dst.fought = true
   else if (src.team === 'enemy') src.fought = true
   if (dst.invuln > 0) return addFloater(dst, '閃避', '#bfe9ff')
-  const { amount: d, crit } = rollDamage({
+  const { amount, crit } = rollDamage({
     atk: atkOf(src),
     def: defOf(dst),
     power,
@@ -164,7 +165,11 @@ export function damage(src: Unit, dst: Unit, power: number, heavy = false, ownFx
     bonus: src.gear && src.hp < src.maxHp * 0.5 ? src.gear.lowHp : 0, // 狂牙戰甲
     critDmg: src.gear?.critDmg, // 幽晶之瞳
   })
+  // 城堡 Boss：護盾連線、縮殼減傷；威嚇期間累積傷害會破招
+  const taken = dst.castle ? damageTakenMul(dst) : 1
+  const d = taken === 1 ? amount : Math.max(1, Math.round(amount * taken))
   dst.hp -= d
+  if (dst.castle) onRoarDamage(dst, d)
   // 夜翼：吸血；督軍戰符：反彈（怪物最少剩 1 點生命，不會被反彈打倒）
   if (src.gear?.lifesteal && src.alive) src.hp = Math.min(src.maxHp, src.hp + d * src.gear.lifesteal)
   if (dst.gear?.reflect && src.team !== dst.team && src.alive) {
@@ -256,7 +261,7 @@ function addBuff(u: Unit, stat: BuffStat, amount: number, duration: number, fx?:
 /** 怪物的遠程攻擊（星晶魔靈）：追蹤目標的光彈，delay 秒後才出手（配合射擊動作） */
 export function enemyShot(u: Unit, t: Unit, power: number, color: string, delay = 0.3, big = false) {
   const d = dist(u, t) || 1
-  u.atkTimer = u.interval
+  u.atkTimer = u.interval * intervalMul(u) // 砂鱗督軍是遠程：旗手的攻速加成在這裡
   u.attackAnim = 1
   faceTarget(u, t)
   combat.projectiles.push({

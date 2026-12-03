@@ -85,6 +85,13 @@ function baseUnit(id: string, kind: UnitKind, name: string, x: number, z: number
     dashPower: 0,
     castT: 0,
     castKind: '',
+    move: '',
+    phase: 0,
+    resummon: 0,
+    shellT: 0,
+    breakDmg: 0,
+    link: null,
+    bomber: false,
     x,
     z,
     facing: 0,
@@ -225,6 +232,10 @@ export function setEnemyLevel(u: Unit, level: number) {
   u.enraged = false
   u.castT = 0
   u.castKind = ''
+  u.phase = 0
+  u.resummon = 0
+  u.shellT = 0
+  u.breakDmg = 0
   u.dashT = 0
   u.dashPower = 0
   // 野豬與蝙蝠一接戰就先衝撞／俯衝，不用等 4 秒

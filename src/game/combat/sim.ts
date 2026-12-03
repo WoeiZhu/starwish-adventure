@@ -15,7 +15,7 @@ import { sfx } from '../../systems/sfx'
 import { AI } from '../../world/config'
 import { BUFF_COLOR, basicAttack, castSkill, damage, enemyShot, faceTarget, hasBuff, heal, moveMul, sporeBurst, tickPoison } from './actions'
 import { flushPending } from '../castle'
-import { callMinions, castleSpecial, finishRoar } from './castleBoss'
+import { allyEvade, castleEnrage, castleReset, castleSpecial, castleTick, finishRoar, intervalMul } from './castleBoss'
 import { burst, emit, flash, pillar, ring, shake, updateFx } from './fx'
 import { slam, stepKnockback } from './feel'
 import { updateDrops } from './rewards'
@@ -321,8 +321,8 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
     // 野怪脫戰回血；事件怪物不回血，主角倒下重來時已打掉的血量會保留
     if (e.respawns) {
       e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.25 * dt)
-      // 首領回滿血後解除狂暴，下次交戰重新計算
-      if (e.enraged && e.hp >= e.maxHp * 0.98) setEnemyLevel(e, e.level)
+      // 首領回滿血後解除狂暴（魔像也回第一階段），下次交戰重新計算
+      if ((e.enraged || e.phase > 0) && e.hp >= e.maxHp * 0.98) resetBoss(e)
     }
     return
   }
@@ -333,7 +333,8 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
     // 遠程（星晶魔靈）：保持射程；被貼身就往後飄，拉開距離再射
     const d = dist(e, t) || 1
     if (gap > e.range * 0.9) moveToward(e, t.x, t.z, speed, dt)
-    else if (gap < 2 && !(e.castle && e.tier === 'boss')) moveToward(e, e.x + ((e.x - t.x) / d) * 2, e.z + ((e.z - t.z) / d) * 2, speed * 0.8, dt)
+    // 城堡 Boss 和跟 Boss 連線的手下不後退（連線的手下要讓玩家追得到）
+    else if (gap < 2 && !(e.castle && (e.tier === 'boss' || e.link))) moveToward(e, e.x + ((e.x - t.x) / d) * 2, e.z + ((e.z - t.z) / d) * 2, speed * 0.8, dt)
     else e.facing = dampAngle(e.facing, Math.atan2(t.x - e.x, t.z - e.z), 10, dt)
   } else if (gap > 0.25) moveToward(e, t.x, t.z, speed, dt)
   else e.facing = dampAngle(e.facing, Math.atan2(t.x - e.x, t.z - e.z), 10, dt)
@@ -344,7 +345,7 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
       // 移動中不射擊（跟隊伍同樣的規則）
       if (e.moved < 0.3) enemyShot(e, t, 1, e.tier === 'normal' ? '#9fd8ff' : '#c9b6ff', 0.3, e.tier !== 'normal')
     } else {
-      e.atkTimer = e.interval
+      e.atkTimer = e.interval * intervalMul(e)
       e.attackAnim = 1
       damage(e, t, 1)
     }
@@ -369,7 +370,7 @@ function enrage(e: Unit) {
   burst(e.x, 1, e.z, '#ff5a5a', 40, 7, { up: 6, gravity: 8, size: 0.15, life: 0.9 })
   shake(0.5)
   sfx.ultimate()
-  if (e.castle) return callMinions(e, 2)
+  if (e.castle) return castleEnrage(e)
   const s = SPECIES[e.species].summon
   if (!s) return
   for (const side of [-1, 1]) {
@@ -480,7 +481,8 @@ function finishHeal(e: Unit) {
 /** 精英與 Boss：定時對目標腳下放範圍重擊（先出紅圈預兆）；Boss 半血時狂暴並召喚小怪。第二章的種族各有特技 */
 function enemySpecial(e: Unit, t: Unit, dt: number) {
   const boss = e.tier === 'boss'
-  if (boss && !e.enraged && e.hp < e.maxHp * 0.5) enrage(e)
+  // 最終魔像分三階段：66% 換招（castleBoss.ts）、33% 才狂暴
+  if (boss && !e.enraged && e.hp < e.maxHp * (e.castle === 'golem' ? 0.33 : 0.5)) enrage(e)
   e.special -= dt
   e.special2 -= dt
   if (e.castle && boss) return castleSpecial(e, t)
@@ -510,12 +512,28 @@ function enemySpecial(e: Unit, t: Unit, dt: number) {
   sfx.taunt()
 }
 
+/** 追蹤圈跟著目標移動的速度（m/s）：略慢於跑步（6.2），一直跑可以拉開一點 */
+const FOLLOW_SPEED = 5
+
 /** 範圍重擊：倒數結束時傷害圈內隊員（閃避的無敵時間可以躲掉） */
 function updateHazards(dt: number) {
   const list = combat.hazards
   for (let i = list.length - 1; i >= 0; i--) {
     const z = list[i]
+    // 城堡的怪倒下：牠留下的圈（含火痕、殼爆、脈衝）一起消失，不再傷人也不播爆炸
+    if (z.owner.castle && !z.owner.alive) {
+      list.splice(i, 1)
+      continue
+    }
     const wasWaiting = z.delay > 0
+    // 追蹤：固定之前跟著目標移動（固定後至少還有 lockAt 秒可以走開）
+    if (z.follow && z.delay > (z.lockAt ?? 0)) {
+      const f = z.follow
+      const d = Math.hypot(f.x - z.x, f.z - z.z)
+      const k = Math.min(1, (FOLLOW_SPEED * dt) / (d || 1))
+      z.x += (f.x - z.x) * k
+      z.z += (f.z - z.z) * k
+    }
     z.delay -= dt
     // 衝撞：生效前 0.3 秒怪物衝向圈中心
     if (z.dash && z.delay <= 0.3) {
@@ -532,6 +550,32 @@ function updateHazards(dt: number) {
       }
     }
     if (z.delay > 0) continue
+    // 安全圈只是標示
+    if (z.shape === 'safe') {
+      list.splice(i, 1)
+      continue
+    }
+    // 擴散波：波前往外推，經過誰就打誰一次（翻滾無敵可以穿過）
+    if (z.shape === 'wave') {
+      if (wasWaiting) {
+        z.front = 0
+        z.hitIds = []
+        burst(z.x, 0.3, z.z, z.color ?? '#ffb36b', 24, 5, { up: 3, gravity: 8, size: 0.16, life: 0.6 })
+        shake(0.35)
+        if (audible(z)) sfx.explode()
+      }
+      z.front = (z.front ?? 0) + (z.speed ?? 8) * dt
+      if (z.owner.alive) {
+        for (const u of combat.units) {
+          if (u.team !== 'party' || !u.alive || z.hitIds!.includes(u.id)) continue
+          if (Math.abs(Math.hypot(u.x - z.x, u.z - z.z) - z.front) > 0.6 + u.radius) continue
+          z.hitIds!.push(u.id)
+          damage(z.owner, u, z.power * (u.kind === 'ally' ? 0.5 : 1), true)
+        }
+      }
+      if (z.front >= z.radius) list.splice(i, 1)
+      continue
+    }
     // 毒霧：生效後留在地上，每隔一段時間傷害圈內隊員
     if (z.linger !== undefined) {
       if (wasWaiting) {
@@ -566,12 +610,18 @@ function updateHazards(dt: number) {
     burst(z.x, 0.3, z.z, '#ff7a7a', 30, 6.5, { up: 6, gravity: 12, size: 0.14, life: 0.7 })
     shake(0.4)
     sfx.explode()
-    if (!z.owner.alive) continue
-    for (const u of combat.units) {
-      if (u.team !== 'party' || !u.alive) continue
-      // 隊友 AI 不會主動躲紅圈，所以對隊友的傷害減半
-      if (Math.hypot(u.x - z.x, u.z - z.z) <= z.radius + u.radius) damage(z.owner, u, z.power * (u.kind === 'ally' ? 0.5 : 1), true)
+    if (z.owner.alive) {
+      for (const u of combat.units) {
+        if (u.team !== 'party' || !u.alive) continue
+        const d = Math.hypot(u.x - z.x, u.z - z.z)
+        // 晶核脈衝：範圍內、但不在任何安全圈裡的才受傷
+        const hit = z.shape === 'pulse' ? d <= z.radius && !(z.safes ?? []).some((s) => Math.hypot(u.x - s.x, u.z - s.z) <= s.r) : d <= z.radius + u.radius
+        // 隊友 AI 躲得不完美，所以對隊友的傷害減半
+        if (hit) damage(z.owner, u, z.power * (u.kind === 'ally' ? 0.5 : 1), true)
+      }
     }
+    // 生效後的收尾（自爆蝠倒下）：先算完傷害再呼叫
+    z.onHit?.()
   }
 }
 
@@ -706,6 +756,12 @@ function allyAI(u: Unit, slot: number, h: Unit, engaged: Unit[], party: Unit[], 
     const ux = rawD > 0.05 ? (u.x - gas.x) / rawD : Math.cos(slot * 2.1)
     const uz = rawD > 0.05 ? (u.z - gas.z) / rawD : Math.sin(slot * 2.1)
     moveToward(u, gas.x + ux * (gas.radius + 1.8), gas.z + uz * (gas.radius + 1.8), RUN_SPEED, dt)
+    return
+  }
+  // 城堡 Boss 的招：紅圈快生效時走出去、晶核脈衝躲進綠圈、被回音標記就離開隊友
+  const evade = allyEvade(u)
+  if (evade) {
+    moveToward(u, evade.x, evade.z, RUN_SPEED, dt)
     return
   }
 
@@ -1131,8 +1187,14 @@ function idleFar(e: Unit, dt: number) {
   }
   if (e.respawns && e.hp < e.maxHp) {
     e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.25 * dt)
-    if (e.enraged && e.hp >= e.maxHp * 0.98) setEnemyLevel(e, e.level)
+    if ((e.enraged || e.phase > 0) && e.hp >= e.maxHp * 0.98) resetBoss(e)
   }
+}
+
+/** 首領脫戰回滿血：能力值重算、解除狂暴；城堡 Boss 另外回到第一階段並解除手下連線 */
+function resetBoss(e: Unit) {
+  setEnemyLevel(e, e.level)
+  if (e.castle) castleReset(e)
 }
 /** 每幀有幾隻怪物跑完整 AI、幾隻只做簡化更新（測試與效能紀錄用） */
 export const aiStats = { full: 0, idle: 0 }
@@ -1198,6 +1260,7 @@ export function updateCombat(dt: number) {
     tickTimers(u, dt)
     if (u.kind === 'hero') continue
     u.moved = 0
+    if (u.castle) castleTick(u, dt)
     if (u.team === 'enemy') {
       // 遠處沒在戰鬥的怪物不跑完整 AI：只回家、回血（死亡的照常計算重生時間）
       if (u.alive && !u.targetId && dist(u, h) > AI.fullRadius) {
