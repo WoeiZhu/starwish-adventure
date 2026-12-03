@@ -24,7 +24,7 @@ import {
   unequip,
   type DerivedStats,
 } from '../../game/progress'
-import { ClassIcon, ItemIcon, PotionIcon, SlotGhost } from './icons'
+import { ClassIcon, ItemIcon, PotionIcon, SlotGhost, WeaponPreview } from './icons'
 import { MQ, useMedia } from './useMedia'
 
 type Cat = 'all' | Slot | 'consumable'
@@ -295,6 +295,7 @@ function itemDetail({
             {owner && <div className="det-owner">{CLASSES[owner].name}裝備中</div>}
           </div>
         </div>
+        <WeaponPreview item={item} />
         <UniqueInfo item={item} classId={classId} />
         <Compare classId={classId} item={item} />
         {!usable && forClass && (

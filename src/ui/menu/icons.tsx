@@ -1,7 +1,9 @@
 // 選單用的小圖示：全部是程式畫的 SVG（裝備、職業、藥水），顏色跟著品質走。
+import { useState } from 'react'
 import type { ClassId } from '../../data/classes'
 import { CLASSES } from '../../data/classes'
 import { QUALITIES, type Item, type Slot } from '../../data/items'
+import { weaponModelFor } from '../../data/weaponModels'
 
 const INK = '#4a3b52'
 const S = { stroke: INK, strokeWidth: 2.6, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const }
@@ -172,7 +174,36 @@ function lighten(hex: string) {
   return `rgb(${r},${g},${b})`
 }
 
+/** 武器的實際模型小圖（tools/assets/build-weapon-icons.mjs 從遊戲的武器模型畫出來的）；沒有圖就退回手繪圖示 */
+export const weaponIconUrl = (item: Item) =>
+  item.slot === 'weapon' && item.classId
+    ? `${import.meta.env.BASE_URL}ui/weapon-icons/${weaponModelFor(item.classId, item).id}.webp`
+    : null
+
+/** 詳情裡的大圖：武器的實際外觀（附外觀名稱）；不是武器或沒有圖就不顯示 */
+export function WeaponPreview({ item }: { item: Item }) {
+  const url = weaponIconUrl(item)
+  const [failed, setFailed] = useState<string | null>(null)
+  if (!url || failed === url || !item.classId) return null
+  const w = weaponModelFor(item.classId, item)
+  const q = item.quality
+  return (
+    <figure className="det-model" style={{ borderColor: `var(--q${q})`, background: `radial-gradient(circle at 50% 40%, #fff, var(--q${q}-bg) 75%)` }}>
+      <img src={url} alt="" draggable={false} onError={() => setFailed(url)} />
+      <figcaption>
+        外觀：{w.label}
+        <small>第 {w.tier} 階</small>
+      </figcaption>
+    </figure>
+  )
+}
+
 export function ItemIcon({ item, size = 40 }: { item: Item; size?: number }) {
+  const url = weaponIconUrl(item)
+  const [failed, setFailed] = useState<string | null>(null)
+  if (url && failed !== url) {
+    return <img className="ico ico-model" src={url} width={size} height={size} alt="" draggable={false} onError={() => setFailed(url)} />
+  }
   const accent = QUALITIES[item.quality].color
   return (
     <svg className="ico" width={size} height={size} viewBox="0 0 48 48" aria-hidden>

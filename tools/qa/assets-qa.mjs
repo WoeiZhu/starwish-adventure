@@ -139,7 +139,12 @@ async function lineUp(dist = 4.6, tilt = -0.2) {
 for (const c of ['archer', 'mage', 'knight', 'cleric']) {
   await newGame(c)
   await wait(1500)
-  const g = await gearInfo()
+  let g = await gearInfo()
+  // 模型載入時間不固定：最多再等 10 秒，等 5 個武器模型都掛上
+  for (let i = 0; i < 20 && !(g.length === 5 && g.every((x) => x.meshes > 0)); i++) {
+    await wait(500)
+    g = await gearInfo()
+  }
   // 主角＋三位隊友：弓 1、杖 1、權杖 1、劍 1 + 盾 1 = 5 個武器模型
   check(`${c}：四人手上都掛著武器包模型（含騎士盾牌）`, g.length === 5 && g.every((x) => x.meshes > 0), JSON.stringify(g))
   if (c === 'archer') {
@@ -328,7 +333,8 @@ const shop = await ev(() => {
   return { first, items, goldBefore, goldAfter: sw.progress.gold, equipped: w && { name: w.name, model: w.model, level: w.level } }
 })
 say('武器店', shop)
-check('武器店：列出隊伍四人', shop.first.length === 5, JSON.stringify(shop.first))
+// 選單：四位隊員的武器、「賣掉不要的裝備」、離開
+check('武器店：列出隊伍四人（另有賣裝備與離開）', shop.first.length === 6 && shop.first.filter((t) => /的武器$/.test(t)).length === 4 && shop.first.includes('賣掉不要的裝備'), JSON.stringify(shop.first))
 check('武器店：弓箭手 3 階商品，高階要等級', shop.items.length === 5 && !!shop.items[1].disabled && !!shop.items[2].disabled, JSON.stringify(shop.items))
 check('武器店：買下後扣錢並換上 bow-01', shop.goldAfter < shop.goldBefore && shop.equipped?.model === 'bow-01', JSON.stringify(shop.equipped))
 // 再打開一次武器店的弓箭手商品頁截圖

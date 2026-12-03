@@ -1,0 +1,108 @@
+<!doctype html>
+<!-- 背包用的武器圖示產生頁：用遊戲的 .web.glb 武器模型畫成透明背景的小圖。
+     由 tools/assets/build-weapon-icons.mjs 開啟（需要 dev server），不是遊戲的一部分。 -->
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <title>weapon icons</title>
+    <style>
+      body { margin: 0; background: #fff8ee; }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import * as THREE from 'three'
+      import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+      import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+
+      const SIZE = 256
+      const INK = '#4a3b52'
+      const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+      const cache = new Map()
+      const load = (url) => {
+        if (!cache.has(url)) cache.set(url, loader.loadAsync(url))
+        return cache.get(url)
+      }
+
+      const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
+      renderer.setPixelRatio(1)
+      renderer.setSize(SIZE, SIZE)
+      renderer.outputColorSpace = THREE.SRGBColorSpace
+      renderer.toneMapping = THREE.ACESFilmicToneMapping
+      renderer.toneMappingExposure = 1.05
+      renderer.setClearColor(0x000000, 0)
+
+      const scene = new THREE.Scene()
+      scene.add(new THREE.HemisphereLight(0xffffff, 0xb9a6c9, 1.5))
+      const key = new THREE.DirectionalLight(0xfff1dc, 2.4)
+      key.position.set(-2, 3, 4)
+      scene.add(key)
+      const rim = new THREE.DirectionalLight(0xcfe4ff, 0.8)
+      rim.position.set(3, 1, -2)
+      scene.add(rim)
+
+      const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 50)
+
+      /** 一個零件的外觀：複製場景、套用旋轉（度）與位移（公尺） */
+      async function part(spec) {
+        const gltf = await load(spec.url)
+        const g = new THREE.Group()
+        const model = gltf.scene.clone(true)
+        g.add(model)
+        const r = spec.rot ?? [0, 0, 0]
+        g.rotation.set((r[0] * Math.PI) / 180, (r[1] * Math.PI) / 180, (r[2] * Math.PI) / 180, 'ZYX')
+        const p = spec.pos ?? [0, 0, 0]
+        g.position.set(...p)
+        return g
+      }
+
+      function silhouetteOutline(src, width) {
+        const out = document.createElement('canvas')
+        out.width = out.height = SIZE
+        const ink = document.createElement('canvas')
+        ink.width = ink.height = SIZE
+        const ic = ink.getContext('2d')
+        ic.drawImage(src, 0, 0)
+        ic.globalCompositeOperation = 'source-in'
+        ic.fillStyle = INK
+        ic.fillRect(0, 0, SIZE, SIZE)
+        const oc = out.getContext('2d')
+        const steps = 16
+        for (let i = 0; i < steps; i++) {
+          const a = (i / steps) * Math.PI * 2
+          oc.drawImage(ink, Math.cos(a) * width, Math.sin(a) * width)
+        }
+        oc.drawImage(src, 0, 0)
+        return out
+      }
+
+      /** spec = { parts: [{url, rot, pos}], rot: [x,y,z]（整體旋轉，度） } → webp dataURL */
+      window.renderIcon = async (spec) => {
+        const root = new THREE.Group()
+        for (const p of spec.parts) root.add(await part(p))
+        const o = spec.rot ?? [0, 0, 0]
+        root.rotation.set((o[0] * Math.PI) / 180, (o[1] * Math.PI) / 180, (o[2] * Math.PI) / 180, 'ZYX')
+        scene.add(root)
+        root.updateMatrixWorld(true)
+        const box = new THREE.Box3().setFromObject(root)
+        const c = box.getCenter(new THREE.Vector3())
+        const s = box.getSize(new THREE.Vector3())
+        // 留邊給描邊；正視（看 -Z），用 X、Y 的範圍抓取大小
+        const half = (Math.max(s.x, s.y) / 2) * 1.14
+        // 正交相機的上下左右是相對於相機位置的
+        cam.left = -half
+        cam.right = half
+        cam.top = half
+        cam.bottom = -half
+        cam.position.set(c.x, c.y, box.max.z + 5)
+        cam.lookAt(c.x, c.y, c.z)
+        cam.updateProjectionMatrix()
+        renderer.render(scene, cam)
+        scene.remove(root)
+        const flat = silhouetteOutline(renderer.domElement, 3)
+        return { url: flat.toDataURL('image/webp', 0.92), box: [s.x, s.y, s.z].map((v) => +v.toFixed(3)) }
+      }
+      window.__ready = true
+    </script>
+  </body>
+</html>

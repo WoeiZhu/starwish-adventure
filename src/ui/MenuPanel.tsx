@@ -1,6 +1,6 @@
 // 選單：隊伍（能力值）、背包（裝備）、技能樹（配點）。開啟時遊戲暫停。
 // 手機近乎全螢幕（避開瀏海、用 100dvh）；電腦是置中的大面板。關閉鈕固定在右上角。
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isTouch } from '../systems/mobile'
 import { BagTab } from './menu/BagTab'
 import { MapTab } from './menu/MapTab'
@@ -12,7 +12,7 @@ import { UniqueInfo } from './menu/UniqueInfo'
 import { BRANCH_NAMES, TREES, nodeText, type TreeNode } from '../data/skilltree'
 import { activeCompanions, combat, refreshParty, setActiveCompanions } from '../game/combat/state'
 import {
-  addRank,
+  applyRanks,
   computeStats,
   equippedItem,
   expToNext,
@@ -20,8 +20,12 @@ import {
   nodeBlock,
   pointsLeft,
   progress,
+  rankDown,
+  rankDownBlock,
+  rankUp,
+  ranksDiffer,
   upgradeCount,
-  resetTree,
+  type Ranks,
 } from '../game/progress'
 import { useGame, type MenuTab } from '../game/store'
 
@@ -166,31 +170,78 @@ function PartyTab({ classId, onChange }: { classId: ClassId; onChange: () => voi
   )
 }
 
-function TreeTab({ classId, onChange }: { classId: ClassId; onChange: () => void }) {
+/** 技能樹：先在草稿上用 ＋／－ 調整，按「套用」才寫進存檔；「取消」回到目前已套用的配點 */
+function TreeTab({
+  classId,
+  draft,
+  setDraft,
+  onChange,
+}: {
+  classId: ClassId
+  draft: Ranks | undefined
+  setDraft: (r: Ranks | undefined) => void
+  onChange: () => void
+}) {
   const m = progress.members[classId]
-  const left = pointsLeft(classId)
+  const applied = m.nodes
+  const ranks = draft ?? applied
+  const dirty = ranksDiffer(ranks, applied)
+  const left = pointsLeft(classId, ranks)
   const nodes = TREES[classId]
+  const change = (next: Ranks | null) => {
+    if (next) setDraft(ranksDiffer(next, applied) ? next : undefined)
+  }
+  const apply = () => {
+    const g = useGame.getState()
+    if (!applyRanks(classId, ranks)) {
+      setDraft(undefined)
+      return g.showToast('配點不符合條件，已還原')
+    }
+    setDraft(undefined)
+    onChange()
+    g.saveGame()
+    g.showToast('已套用技能配點')
+  }
   const node = (n: TreeNode) => {
-    const rank = m.nodes[n.id] ?? 0
-    const block = nodeBlock(classId, n)
+    const rank = ranks[n.id] ?? 0
+    const was = applied[n.id] ?? 0
+    const up = nodeBlock(classId, n, ranks)
+    const down = rankDownBlock(classId, n, ranks)
     return (
-      <button
+      <div
         key={n.id}
-        className={'node' + (rank > 0 ? ' learned' : '') + (block ? ' blocked' : ' open')}
-        disabled={!!block}
-        onClick={() => {
-          if (addRank(classId, n)) onChange()
-        }}
+        className={'node' + (rank > 0 ? ' learned' : '') + (up ? ' blocked' : ' open') + (rank !== was ? ' changed' : '')}
       >
         <span className="node-name">
           {n.name}
-          <b>
-            {rank}/{n.maxRank}
-          </b>
+          <span className="node-ctl">
+            <button
+              className="rk-btn"
+              disabled={!!down}
+              title={down ?? undefined}
+              aria-label={`收回「${n.name}」1 點`}
+              onClick={() => change(rankDown(classId, n, ranks))}
+            >
+              −
+            </button>
+            <b className="rk-val">
+              {rank}/{n.maxRank}
+            </b>
+            <button
+              className="rk-btn plus"
+              disabled={!!up}
+              title={up ?? undefined}
+              aria-label={`投入 1 點到「${n.name}」`}
+              onClick={() => change(rankUp(classId, n, ranks))}
+            >
+              ＋
+            </button>
+          </span>
         </span>
         <span className="node-desc">{nodeText(n, rank)}</span>
-        {block && rank < n.maxRank && <span className="node-block">{block}</span>}
-      </button>
+        {rank !== was && <span className="node-was">已套用：{was}/{n.maxRank}</span>}
+        {up && rank < n.maxRank && <span className="node-block">{up}</span>}
+      </div>
     )
   }
   return (
@@ -198,16 +249,19 @@ function TreeTab({ classId, onChange }: { classId: ClassId; onChange: () => void
       <div className="tree-head">
         <span>
           可用技能點 <b className={left > 0 ? 'pts' : ''}>{left}</b>　每升一級獲得 1 點
+          {dirty && <em className="tree-dirty">　有未套用的變更</em>}
         </span>
-        <button
-          className="btn"
-          onClick={() => {
-            resetTree(classId)
-            onChange()
-          }}
-        >
-          重置技能（免費）
-        </button>
+        <span className="tree-actions">
+          <button className="btn" disabled={!spentRanks(ranks)} onClick={() => setDraft({})} title="全部收回（按套用才會生效）">
+            全部收回
+          </button>
+          <button className="btn" disabled={!dirty} onClick={() => setDraft(undefined)}>
+            取消變更
+          </button>
+          <button className="btn btn-primary" disabled={!dirty} onClick={apply}>
+            套用
+          </button>
+        </span>
       </div>
       <div className="tree-grid">
         {BRANCH_NAMES.map((name, b) => (
@@ -221,6 +275,8 @@ function TreeTab({ classId, onChange }: { classId: ClassId; onChange: () => void
   )
 }
 
+const spentRanks = (r: Ranks) => Object.values(r).some((v) => v > 0)
+
 export function MenuPanel() {
   const tab = useGame((s) => s.menu)
   const openMenu = useGame((s) => s.openMenu)
@@ -229,11 +285,23 @@ export function MenuPanel() {
   const heroClass = useGame((s) => s.hero.classId)
   const [member, setMember] = useState<ClassId>(heroClass)
   const [, force] = useState(0)
+  // 技能樹的草稿：每位成員各一份，切換分頁或成員時保留；關閉選單就捨棄
+  const [drafts, setDrafts] = useState<Partial<Record<ClassId, Ranks>>>({})
+  const draftsRef = useRef(drafts)
+  draftsRef.current = drafts
   useEffect(() => {
     if (!tab) return
     document.documentElement.classList.add('menu-open')
     return () => document.documentElement.classList.remove('menu-open')
   }, [tab])
+  // 選單一關（元件卸載），草稿就沒了；有沒套用的變更時提醒一聲
+  useEffect(
+    () => () => {
+      const pending = Object.entries(draftsRef.current).some(([c, r]) => r && ranksDiffer(r, progress.members[c as ClassId].nodes))
+      if (pending) useGame.getState().showToast('技能配點還沒按「套用」，變更已捨棄')
+    },
+    [],
+  )
   if (!tab) return null
 
   // 出戰中的隊伍（主角＋出戰隊友）；名單另外加上休息中的隊友（也能配點、換裝）
@@ -311,7 +379,15 @@ export function MenuPanel() {
         <main className="ms-body">
           {tab === 'party' && <PartyTab classId={member} onChange={onChange} />}
           {tab === 'bag' && <BagTab classId={member} party={party} onChange={onChange} />}
-          {tab === 'tree' && <TreeTab classId={member} onChange={onChange} />}
+          {tab === 'tree' && (
+            <TreeTab
+              key={member}
+              classId={member}
+              draft={drafts[member]}
+              setDraft={(r) => setDrafts((d) => ({ ...d, [member]: r }))}
+              onChange={onChange}
+            />
+          )}
           {tab === 'map' && <MapTab />}
         </main>
       </div>

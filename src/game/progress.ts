@@ -127,22 +127,37 @@ export const equippedItem = (classId: ClassId, slot: Slot) => itemByUid(progress
 /** 物品目前被誰裝備（沒有則回傳 undefined） */
 export const equippedBy = (uid: string) => CLASS_ORDER.find((c) => SLOTS.some((s) => progress.members[c].equip[s] === uid))
 
-export const spentPoints = (classId: ClassId) =>
-  Object.values(progress.members[classId].nodes).reduce((a, b) => a + b, 0)
-/** 每升一級得 1 點 */
-export const pointsLeft = (classId: ClassId) => progress.members[classId].level - 1 - spentPoints(classId)
+/** 技能樹的配點：節點 id → 投入的點數。選單裡先在「草稿」上加減，按套用才寫進存檔 */
+export type Ranks = Record<string, number>
 
-/** 節點能否再加點；不行時回傳原因 */
-export function nodeBlock(classId: ClassId, node: TreeNode): string | null {
+const sumRanks = (ranks: Ranks) => Object.values(ranks).reduce((a, b) => a + b, 0)
+export const spentPoints = (classId: ClassId) => sumRanks(progress.members[classId].nodes)
+/** 每升一級得 1 點 */
+export const pointsLeft = (classId: ClassId, ranks: Ranks = progress.members[classId].nodes) =>
+  progress.members[classId].level - 1 - sumRanks(ranks)
+
+/** 節點能否再加點；不行時回傳原因。ranks 預設是已套用的配點，選單的草稿可以傳進來 */
+export function nodeBlock(classId: ClassId, node: TreeNode, ranks: Ranks = progress.members[classId].nodes): string | null {
   const m = progress.members[classId]
-  const rank = m.nodes[node.id] ?? 0
+  const rank = ranks[node.id] ?? 0
   if (rank >= node.maxRank) return '已達上限'
   if (m.level < node.reqLevel) return `需要 LV.${node.reqLevel}`
   if (node.row > 0) {
     const prev = TREES[classId].find((n) => n.branch === node.branch && n.row === node.row - 1)!
-    if (!(m.nodes[prev.id] ?? 0)) return `需先學習「${prev.name}」`
+    if (!(ranks[prev.id] ?? 0)) return `需先學習「${prev.name}」`
   }
-  if (pointsLeft(classId) <= 0) return '沒有技能點'
+  if (pointsLeft(classId, ranks) <= 0) return '沒有技能點'
+  return null
+}
+
+/** 節點能否收回 1 點；不行時回傳原因。分支裡下一個節點還有點數時，這個節點不能收回到 0（會斷掉解鎖條件） */
+export function rankDownBlock(classId: ClassId, node: TreeNode, ranks: Ranks): string | null {
+  const rank = ranks[node.id] ?? 0
+  if (rank <= 0) return '還沒投點'
+  if (rank === 1) {
+    const next = TREES[classId].find((n) => n.branch === node.branch && n.row === node.row + 1)
+    if (next && (ranks[next.id] ?? 0) > 0) return `要先收回「${next.name}」`
+  }
   return null
 }
 
@@ -150,6 +165,49 @@ export function addRank(classId: ClassId, node: TreeNode) {
   if (nodeBlock(classId, node)) return false
   const m = progress.members[classId]
   m.nodes[node.id] = (m.nodes[node.id] ?? 0) + 1
+  return true
+}
+
+/** 草稿加 1 點 */
+export function rankUp(classId: ClassId, node: TreeNode, ranks: Ranks): Ranks | null {
+  if (nodeBlock(classId, node, ranks)) return null
+  return { ...ranks, [node.id]: (ranks[node.id] ?? 0) + 1 }
+}
+
+/** 草稿收回 1 點（收到 0 就移除這個節點，存檔裡不留 0） */
+export function rankDown(classId: ClassId, node: TreeNode, ranks: Ranks): Ranks | null {
+  if (rankDownBlock(classId, node, ranks)) return null
+  const next = { ...ranks, [node.id]: (ranks[node.id] ?? 0) - 1 }
+  if (!next[node.id]) delete next[node.id]
+  return next
+}
+
+/** 草稿跟已套用的配點有沒有不同 */
+export function ranksDiffer(a: Ranks, b: Ranks) {
+  const ids = new Set([...Object.keys(a), ...Object.keys(b)])
+  for (const id of ids) if ((a[id] ?? 0) !== (b[id] ?? 0)) return true
+  return false
+}
+
+/** 套用草稿：逐一檢查上限、等級、解鎖條件與總點數，全部合法才寫進去；回傳 false 表示什麼都沒改 */
+export function applyRanks(classId: ClassId, ranks: Ranks): boolean {
+  const m = progress.members[classId]
+  const nodes = TREES[classId]
+  let total = 0
+  const clean: Ranks = {}
+  for (const [id, r] of Object.entries(ranks)) {
+    if (!r) continue
+    const node = nodes.find((n) => n.id === id)
+    if (!node || !Number.isInteger(r) || r < 0 || r > node.maxRank || m.level < node.reqLevel) return false
+    if (node.row > 0) {
+      const prev = nodes.find((n) => n.branch === node.branch && n.row === node.row - 1)!
+      if (!(ranks[prev.id] ?? 0)) return false
+    }
+    total += r
+    clean[id] = r
+  }
+  if (total > m.level - 1) return false
+  m.nodes = clean
   return true
 }
 
