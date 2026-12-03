@@ -116,7 +116,7 @@ export function finishRoar(e: Unit) {
 
 // ── 傷害與能力的修正（actions.ts、sim.ts 呼叫） ──
 
-/** 受到的傷害倍率：縮殼 ×0.2、護盾連線 ×0.25（取比較低的） */
+/** 受到的傷害倍率：縮殼 ×0.2、護盾連線 ×0.8（取比較低的） */
 export function damageTakenMul(u: Unit) {
   if (!u.castle || u.castle === 'minion') return 1
   let k = 1
@@ -124,9 +124,9 @@ export function damageTakenMul(u: Unit) {
   if (linked(u, 'guard').length) k = Math.min(k, GUARD_MUL)
   return k
 }
-/** 攻擊倍率：旗手活著時督軍 ×1.3 */
+/** 攻擊倍率：旗手活著時督軍 ×1.2 */
 export const atkMul = (u: Unit) => (u.castle && u.castle !== 'minion' && linked(u, 'banner').length ? BANNER_ATK : 1)
-/** 普攻間隔倍率：旗手活著時督軍攻速 +15% */
+/** 普攻間隔倍率：旗手活著時督軍攻速 +10% */
 export const intervalMul = (u: Unit) => (u.castle && u.castle !== 'minion' && linked(u, 'banner').length ? 1 / BANNER_SPEED : 1)
 
 /** 威嚇期間受到傷害：累積到 8% 最大生命就破招（每個職業都做得到，不只靠暈眩） */
