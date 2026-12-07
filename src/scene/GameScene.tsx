@@ -4,12 +4,13 @@ import * as THREE from 'three'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { ENEMY_SLOTS } from '../game/combat/state'
 import { runtime } from '../game/runtime'
-import { useGame } from '../game/store'
+import { useGame, type Quality } from '../game/store'
 import { updatePortals } from '../game/travel'
 import { CASTLE_ID } from '../world/maps'
 import { TOWN_ID } from '../data/town'
 import { isTouch } from '../systems/mobile'
 import { CameraRig } from './CameraRig'
+import { SHADOW_ONLY_LAYER } from './Chunks'
 import { CombatLayer } from './CombatLayer'
 import { Interactables } from './Interactables'
 import { MoveMarker, Player } from './Player'
@@ -52,6 +53,7 @@ function Lighting({ castle }: { castle: boolean }) {
     cam.near = 1
     cam.far = 90
     cam.updateProjectionMatrix()
+    cam.layers.enable(SHADOW_ONLY_LAYER) // 區塊合併的影子網格只在這個圖層，主鏡頭看不到
   }, [])
   useFrame(() => {
     const { x, z } = runtime.player
@@ -88,12 +90,39 @@ function DevHooks() {
   return null
 }
 
+/**
+ * 幀率上限：Canvas 改成 frameloop="demand"，這裡自己跑 rAF，每隔 1000/fps 毫秒要一幀。
+ * 手機螢幕多是 90～120Hz，不限的話站著不動也每秒畫滿，是發燙的主因之一。
+ */
+function FrameCap({ fps }: { fps: number }) {
+  const invalidate = useThree((s) => s.invalidate)
+  useEffect(() => {
+    const gap = (1000 / fps) * 0.9 // 留 10% 給 rAF 時間戳的誤差：60Hz 螢幕上 30 fps 就是每 2 個 vsync 畫一次
+    let last = -Infinity
+    let id = requestAnimationFrame(function tick(now) {
+      id = requestAnimationFrame(tick)
+      if (now - last < gap) return
+      last = now
+      invalidate()
+    })
+    return () => cancelAnimationFrame(id)
+  }, [fps, invalidate])
+  return null
+}
+
+/** 省電畫質 30 fps；其他畫質在手機上 60 fps；電腦不限（跟螢幕更新率） */
+function frameCap(quality: Quality, touch: boolean) {
+  return quality === 'saver' ? 30 : touch ? 60 : 0
+}
+
 export function GameScene() {
   const quality = useGame((s) => s.quality)
   const mapId = useGame((s) => s.mapId)
   const castle = mapId === CASTLE_ID
+  const cap = frameCap(quality, isTouch)
   return (
     <Canvas
+      frameloop={cap ? 'demand' : 'always'}
       shadows
       flat
       // 解析度倍率上限：低畫質不放大（手機像素密度 3 倍時差很多）、中畫質 1.5、高畫質電腦 2 / 手機 1.5
@@ -124,6 +153,7 @@ export function GameScene() {
         <Enemy key={i} slot={i} />
       ))}
       <CameraRig />
+      {cap > 0 && <FrameCap fps={cap} />}
       <DevHooks />
     </Canvas>
   )

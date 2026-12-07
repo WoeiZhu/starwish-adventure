@@ -49,8 +49,60 @@ const glow = (color: string, intensity: number, flat: boolean) => {
   if (!m) glowMats.set(k, (m = new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: intensity, flatShading: flat })))
   return m
 }
+/**
+ * 只畫進陰影的圖層：主鏡頭看不到，太陽的陰影鏡頭看得到（GameScene 的 Lighting 打開）。
+ * 區塊的樹、星晶、蘑菇本身不投影，改由每個區塊一個合併的低面數網格投影：陰影 pass 從每區塊幾十次 draw call 降到 1 次。
+ */
+export const SHADOW_ONLY_LAYER = 1
+/** 投影零件的低面數版本（影子貼圖解析度看不出差別）；key 是畫面上用的幾何體 */
+const SHADOW_GEO = new Map<THREE.BufferGeometry, THREE.BufferGeometry>([
+  [GEO.crown, new THREE.SphereGeometry(1, 8, 6)],
+  [GEO.pineTier, GEO.pineTier],
+  [GEO.trunk, new THREE.CylinderGeometry(0.17, 0.26, 1.6, 6)],
+  [GEO.birchTrunk, new THREE.CylinderGeometry(0.12, 0.17, 2.6, 6)],
+  [GEO.gem, GEO.gem],
+  [GEO.stem, new THREE.CylinderGeometry(0.16, 0.24, 1, 6)],
+  [GEO.cap, new THREE.SphereGeometry(0.75, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.7, 1)],
+])
+const SHADOW_MAT = new THREE.MeshBasicMaterial()
+/** 標記「要投影」的零件（取代 castShadow），由 buildShadowProxy 合併 */
+const CAST = { shadowProxy: true }
 /** 測試用：所有區塊共用的資源（卸載時不能被丟棄） */
-export const SHARED_RESOURCES = { MAT, GEO, glowMats }
+export const SHARED_RESOURCES = { MAT, GEO, glowMats, SHADOW_GEO, SHADOW_MAT }
+
+/** 把區塊裡標記 CAST 的零件換成低面數版本，合併成一個只投影的網格（座標相對於區塊群組） */
+function buildShadowProxy(root: THREE.Object3D): THREE.Mesh | null {
+  root.updateMatrixWorld(true)
+  const inv = root.matrixWorld.clone().invert()
+  const m = new THREE.Matrix4()
+  const v = new THREE.Vector3()
+  const pos: number[] = []
+  const idx: number[] = []
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh || !mesh.userData.shadowProxy) return
+    const g = SHADOW_GEO.get(mesh.geometry) ?? mesh.geometry
+    m.multiplyMatrices(inv, mesh.matrixWorld)
+    const base = pos.length / 3
+    const p = g.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m)
+      pos.push(v.x, v.y, v.z)
+    }
+    if (g.index) for (let i = 0; i < g.index.count; i++) idx.push(base + g.index.getX(i))
+    else for (let i = 0; i < p.count; i++) idx.push(base + i)
+  })
+  if (!idx.length) return null
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setIndex(idx)
+  geo.computeBoundingSphere()
+  const proxy = new THREE.Mesh(geo, SHADOW_MAT)
+  proxy.name = 'chunk-shadow'
+  proxy.castShadow = true
+  proxy.layers.set(SHADOW_ONLY_LAYER)
+  return proxy
+}
 
 type Shape = (t: Tuft) => [number, number, number]
 const SHAPE = {
@@ -142,23 +194,23 @@ function ChunkTrees({ trees }: { trees: TreeDef[] }) {
         const m = mats[n]
         return (
           <group key={n} position={[t.x, 0, t.z]} rotation={[0, t.rot, 0]} scale={t.s}>
-            <mesh geometry={t.kind === 'birch' ? GEO.birchTrunk : GEO.trunk} material={t.kind === 'birch' ? MAT.birch : MAT.bark} position={[0, t.kind === 'birch' ? 1.3 : 0.8, 0]} castShadow />
+            <mesh geometry={t.kind === 'birch' ? GEO.birchTrunk : GEO.trunk} material={t.kind === 'birch' ? MAT.birch : MAT.bark} position={[0, t.kind === 'birch' ? 1.3 : 0.8, 0]} userData={CAST} />
             {t.kind === 'round' ? (
               <>
-                <mesh geometry={GEO.crown} material={m} position={[0, 2.3, 0]} scale={1.15} castShadow />
-                <mesh geometry={GEO.crown} material={m} position={[0.6, 2.95, 0.2]} scale={0.8} castShadow />
-                <mesh geometry={GEO.crown} material={m} position={[-0.55, 2.8, -0.25]} scale={0.75} castShadow />
+                <mesh geometry={GEO.crown} material={m} position={[0, 2.3, 0]} scale={1.15} userData={CAST} />
+                <mesh geometry={GEO.crown} material={m} position={[0.6, 2.95, 0.2]} scale={0.8} userData={CAST} />
+                <mesh geometry={GEO.crown} material={m} position={[-0.55, 2.8, -0.25]} scale={0.75} userData={CAST} />
               </>
             ) : t.kind === 'birch' ? (
               <>
-                <mesh geometry={GEO.crown} material={m} position={[0, 3, 0]} scale={[0.95, 1.25, 0.95]} castShadow />
-                <mesh geometry={GEO.crown} material={m} position={[0.35, 3.9, 0.1]} scale={[0.6, 0.8, 0.6]} castShadow />
+                <mesh geometry={GEO.crown} material={m} position={[0, 3, 0]} scale={[0.95, 1.25, 0.95]} userData={CAST} />
+                <mesh geometry={GEO.crown} material={m} position={[0.35, 3.9, 0.1]} scale={[0.6, 0.8, 0.6]} userData={CAST} />
               </>
             ) : (
               <>
-                <mesh geometry={GEO.pineTier} material={m} position={[0, 2, 0]} scale={[1.25, 1.9, 1.25]} castShadow />
-                <mesh geometry={GEO.pineTier} material={m} position={[0, 3, 0]} scale={[0.95, 1.7, 0.95]} castShadow />
-                <mesh geometry={GEO.pineTier} material={m} position={[0, 3.9, 0]} scale={[0.62, 1.4, 0.62]} castShadow />
+                <mesh geometry={GEO.pineTier} material={m} position={[0, 2, 0]} scale={[1.25, 1.9, 1.25]} userData={CAST} />
+                <mesh geometry={GEO.pineTier} material={m} position={[0, 3, 0]} scale={[0.95, 1.7, 0.95]} userData={CAST} />
+                <mesh geometry={GEO.pineTier} material={m} position={[0, 3.9, 0]} scale={[0.62, 1.4, 0.62]} userData={CAST} />
               </>
             )}
           </group>
@@ -174,15 +226,15 @@ function GlowProps({ crystals, shrooms }: { crystals: Tuft[]; shrooms: Tuft[] })
     <>
       {crystals.map((c, i) => (
         <group key={`c${i}`} position={[c.x, 0, c.z]} rotation={[0, c.rot, 0]} scale={c.s}>
-          <mesh geometry={GEO.gem} material={glow(c.color, 0.55, true)} position={[0, 1.1, 0]} castShadow />
-          <mesh geometry={GEO.gem} material={glow(c.color, 0.5, true)} position={[0.45, 0.6, 0.1]} rotation={[0, 0, -0.5]} scale={0.55} castShadow />
+          <mesh geometry={GEO.gem} material={glow(c.color, 0.55, true)} position={[0, 1.1, 0]} userData={CAST} />
+          <mesh geometry={GEO.gem} material={glow(c.color, 0.5, true)} position={[0.45, 0.6, 0.1]} rotation={[0, 0, -0.5]} scale={0.55} userData={CAST} />
           <mesh geometry={GEO.gem} material={glow(c.color, 0.5, true)} position={[-0.35, 0.5, -0.2]} rotation={[0.3, 0, 0.6]} scale={0.45} />
         </group>
       ))}
       {shrooms.map((m, i) => (
         <group key={`m${i}`} position={[m.x, 0, m.z]} rotation={[0, m.rot, 0]} scale={m.s}>
-          <mesh geometry={GEO.stem} material={MAT.stem} position={[0, 0.5, 0]} castShadow />
-          <mesh geometry={GEO.cap} material={glow(m.color, 0.18, false)} position={[0, 0.95, 0]} castShadow />
+          <mesh geometry={GEO.stem} material={MAT.stem} position={[0, 0.5, 0]} userData={CAST} />
+          <mesh geometry={GEO.cap} material={glow(m.color, 0.18, false)} position={[0, 0.95, 0]} userData={CAST} />
         </group>
       ))}
     </>
@@ -247,13 +299,25 @@ function Chunk({ chunkK, onGroundClick }: { chunkK: string; onGroundClick: (e: T
   const [cx, cz] = chunkK.split(',').map(Number)
   const c = chunkContent(cx, cz)
   const geo = useChunkGeometry(c)
+  const group = useRef<THREE.Group>(null!)
+  // 樹、星晶、蘑菇合併成一個只投影的網格（子元件已經掛上場景，這裡讀得到位置）；卸載時丟掉
+  useLayoutEffect(() => {
+    const root = group.current
+    const proxy = buildShadowProxy(root)
+    if (!proxy) return
+    root.add(proxy)
+    return () => {
+      root.remove(proxy)
+      proxy.geometry.dispose()
+    }
+  }, [c])
   useLayoutEffect(() => {
     markReady(chunkK, performance.now() - t0)
     // 只在第一次掛載時記錄
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chunkK])
   return (
-    <group name={`chunk ${chunkK}`}>
+    <group ref={group} name={`chunk ${chunkK}`}>
       <mesh geometry={geo.ground} material={MAT.vcol} receiveShadow onClick={onGroundClick} />
       {geo.strips.map((s, i) => (
         <mesh key={i} geometry={s.geo} material={s.mat} receiveShadow />
