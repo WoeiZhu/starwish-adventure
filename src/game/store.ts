@@ -5,6 +5,7 @@ import type { Gender } from '../data/appearance'
 import type { MapId } from '../data/town'
 import { SPAWN, type RegionId } from '../data/world'
 import { initCombat } from './combat/state'
+import { refreshFrontier } from './frontier'
 import { resetProgress } from './progress'
 import { resetRuntime, runtime } from './runtime'
 import { applySave, clearSave, firstFreeSlot, getActiveSlot, listSaves, readSave, setActiveSlot, writeSave } from './save'
@@ -304,6 +305,8 @@ export const useGame = create<GameState>()((set, get) => ({
     initCombat(d.profile.name, d.profile.classId, d.pos)
     // 先載入存檔所在的地圖（野外：周圍區塊；城鎮：城鎮模型），主角在載入完成前不會出現、也不能移動
     arriveFromSave(d.mapId, d.pos, d.returnPortal)
+    // 新區域的關卡看主角等級（heroLevel 讀戰鬥單位的職業）：隊伍重建完才算得對，applySave 裡那一次看的還是讀檔前的主角
+    refreshFrontier()
     set((s) => ({
       mapId: d.mapId,
       phase: 'playing',

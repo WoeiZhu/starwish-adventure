@@ -1,8 +1,8 @@
 // 戰鬥狀態單例：每幀變動，不進 Zustand。units[0] 永遠是主角。
 import { castleBoss, type CastleBossDef } from '../../data/castle'
 import { CLASSES, HERO_CLASSES, MAX_ACTIVE, type ClassId } from '../../data/classes'
-import { ENEMY, SPECIES, castleStats, scaledEnemyLevel, slimeStats, type Species } from '../../data/enemies'
-import { MONSTERS, SPAWN, type AreaBossDef, type MonsterDef } from '../../data/world'
+import { CASTLE_GROWTH, ENEMY, SPECIES, enemyStats, scaleLevel, type Species } from '../../data/enemies'
+import { MONSTERS, SPAWN, regionAt, type AreaBossDef, type MonsterDef } from '../../data/world'
 import { computeStats, progress } from '../progress'
 import { RUN_SPEED } from '../runtime'
 import { clearFx } from './fx'
@@ -98,6 +98,7 @@ function baseUnit(id: string, kind: UnitKind, name: string, x: number, z: number
     radius: 0.32,
     homeX: x,
     homeZ: z,
+    homeRegion: null,
     hp: 1,
     maxHp: 1,
     mp: 0,
@@ -212,7 +213,8 @@ const TIER: Record<EnemyTier, { hp: number; atk: number; scale: number; radius: 
 
 /** 把怪物設成指定等級的能力值並補滿（依階級與隊伍人數調整） */
 export function setEnemyLevel(u: Unit, level: number) {
-  const s = u.castle ? castleStats(level) : slimeStats(level)
+  // 霧隱古堡的 Boss 與手下用古堡的成長斜率（生命 +7.8%／級），其餘用野外的（+3.5%）
+  const s = enemyStats(level, u.castle ? CASTLE_GROWTH : undefined)
   const p = PARTY_SCALE[Math.min(3, partySize() - 1)]
   const t = TIER[u.tier]
   const sp = SPECIES[u.species]
@@ -225,7 +227,8 @@ export function setEnemyLevel(u: Unit, level: number) {
   u.def = s.def
   u.interval = s.interval * sp.interval
   u.moveSpeed = s.moveSpeed * sp.speed
-  u.scale = t.scale * (1 + (u.baseLevel - 1) * 0.12)
+  // 體型只隨等級長到 14 級（enemies.ts 的 scaleLevel）：新區域的 15～50 級怪物不會變成好幾倍大
+  u.scale = t.scale * (1 + (scaleLevel(u.baseLevel) - 1) * 0.12)
   u.radius = t.radius
   u.range = sp.range ?? 0.45
   u.ranged = !!sp.range
@@ -327,26 +330,28 @@ export function setActiveCompanions(active: ClassId[]): string | null {
   return null
 }
 
-function monsterUnit(def: MonsterDef, heroLevel: number): Unit {
+/** 野怪：等級就是出生點所在營地的等級（MonsterDef.level，營地每三隻有一隻 +1），不跟著主角 */
+function monsterUnit(def: MonsterDef): Unit {
   const u: Unit = {
     ...baseUnit(def.id, 'slime', def.name, def.x, def.z),
     color: def.color,
     baseLevel: def.level,
     species: def.species,
     tier: def.tier,
+    homeRegion: regionAt(def.x, def.z),
     // 精英營地的怪物重生比較慢
     respawnTime: def.tier === 'elite' ? ENEMY.respawn * 3 : ENEMY.respawn,
     range: 0.45,
   }
-  setEnemyLevel(u, scaledEnemyLevel(def.level, heroLevel))
+  setEnemyLevel(u, def.level)
   return u
 }
 
 /**
- * 建立區域首領。一開始是「沉睡中」：還要等 firstDelay 秒才會現身，
+ * 建立區域首領（固定等級 def.level）。一開始是「沉睡中」：還要等 firstDelay 秒才會現身，
  * 之後每次被擊敗都會在 respawn 秒後在原地重生（由 sim.ts 的 enemyAI 處理）。
  */
-export function spawnAreaBoss(def: AreaBossDef, heroLevel: number) {
+export function spawnAreaBoss(def: AreaBossDef): Unit {
   const u: Unit = {
     ...baseUnit(`ab-${def.id}`, 'slime', def.name, def.x, def.z),
     color: def.color,
@@ -355,13 +360,15 @@ export function spawnAreaBoss(def: AreaBossDef, heroLevel: number) {
     species: def.species,
     tag: def.id,
     area: def.id,
+    homeRegion: regionAt(def.x, def.z),
     respawnTime: def.respawn,
   }
-  setEnemyLevel(u, heroLevel + def.levelBonus)
+  setEnemyLevel(u, def.level)
   u.alive = false
   u.hp = 0
   u.deadTime = def.respawn - def.firstDelay
   combat.units.push(u)
+  return u
 }
 
 /** 霧隱古堡的 Boss：站在自己的位置等人挑戰，離開太遠會回去並回滿血；打倒後不會自己重生 */
@@ -466,13 +473,12 @@ export function placeParty(at: { x: number; z: number }, facing: number) {
 
 export function initCombat(heroName: string, heroClass: ClassId, at = SPAWN) {
   stash = null
-  const heroLevel = progress.members[heroClass].level
   combat.units = [
     partyUnit('hero', 'hero', heroName, heroClass, at.x, at.z),
     ...activeCompanions()
       .filter((c) => c !== heroClass)
       .map((c, i) => partyUnit(allyId(c), 'ally', CLASSES[c].companion, c, at.x + FORMATION[i % 3].x, at.z - FORMATION[i % 3].z)),
-    ...MONSTERS.map((m) => monsterUnit(m, heroLevel)),
+    ...MONSTERS.map(monsterUnit),
   ]
   slotUnits.fill(undefined)
   combat.projectiles = []

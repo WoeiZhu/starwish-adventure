@@ -44,16 +44,18 @@ async function newGame(step = 'c2_hunt') {
   }, step)
   await ready()
 }
-const place = (x, z) =>
+/** 把主角（與隊友）放到 (x, z)；x, z 是舊座標（拉伸前），用 sw.layout.stretch 換成世界座標 */
+const place = (ox, oz) =>
   ev(
-    ([x, z]) => {
+    ([ox, oz]) => {
       const sw = window.__sw
+      const { x, z } = sw.layout.stretch({ x: ox, z: oz })
       sw.runtime.player.x = x
       sw.runtime.player.z = z
       let i = 0
       for (const u of sw.combat.units) if (u.kind === 'ally') (u.x = x - 1 + i), (u.z = z + 1.5), i++
     },
-    [x, z],
+    [ox, oz],
   )
 /** 對話一路按到底（會執行 onEnd） */
 const finishDialog = () =>
@@ -85,10 +87,11 @@ const unit = (id) =>
   }, id)
 
 // ───────────── 一、事件地點與出現時機 ─────────────
-const spots = await ev(() => {
+const spots = await ev(async () => {
   const sw = window.__sw
   const out = {}
-  for (const [k, p] of Object.entries({ herb: { x: 6, z: -51 }, shadow: { x: -17, z: -51 } })) {
+  const { VALLEY_SPOTS } = await import('/src/data/world.ts')
+  for (const [k, p] of Object.entries(VALLEY_SPOTS)) {
     const w = sw.nav.nearestWalkableOverworld(p)
     out[k] = Math.hypot(w.x - p.x, w.z - p.z)
   }

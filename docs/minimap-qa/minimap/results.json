@@ -1,6 +1,6 @@
 {
- "pass": 33,
- "total": 33,
+ "pass": 36,
+ "total": 36,
  "results": [
   {
    "name": "野外：右上角出現圓形小地圖（128 px，畫布依解析度放大）",
@@ -15,32 +15,32 @@
   {
    "name": "小地圖有畫出內容（不是空白）",
    "ok": true,
-   "detail": "{\"w\":122,\"h\":122,\"blueTop\":0,\"blueBottom\":1,\"blueLeft\":1,\"blueRight\":0,\"gold\":22,\"red\":0,\"opaque\":11699}"
+   "detail": "{\"w\":122,\"h\":122,\"blueTop\":0,\"blueBottom\":1,\"blueLeft\":1,\"blueRight\":0,\"gold\":14,\"red\":0,\"opaque\":11681}"
   },
   {
    "name": "鏡頭朝北（yaw 0）：河在小地圖上方",
    "ok": true,
-   "detail": "{\"top\":2020,\"bottom\":0,\"left\":989,\"right\":957}"
+   "detail": "{\"top\":2260,\"bottom\":0,\"left\":808,\"right\":857}"
   },
   {
    "name": "鏡頭朝南（yaw π）：河在下方",
    "ok": true,
-   "detail": "{\"top\":0,\"bottom\":1899,\"left\":968,\"right\":973}"
+   "detail": "{\"top\":0,\"bottom\":2264,\"left\":875,\"right\":793}"
   },
   {
    "name": "鏡頭朝西（yaw +90°）：河在右邊",
    "ok": true,
-   "detail": "{\"top\":986,\"bottom\":955,\"left\":0,\"right\":1898}"
+   "detail": "{\"top\":807,\"bottom\":860,\"left\":0,\"right\":2262}"
   },
   {
    "name": "鏡頭朝東（yaw -90°）：河在左邊",
    "ok": true,
-   "detail": "{\"top\":969,\"bottom\":973,\"left\":2017,\"right\":0}"
+   "detail": "{\"top\":874,\"bottom\":792,\"left\":2262,\"right\":0}"
   },
   {
    "name": "真實小地圖：河的位置符合目前鏡頭 yaw",
    "ok": true,
-   "detail": "yaw 3.14 預期 bottom {\"top\":0,\"bottom\":510,\"left\":256,\"right\":246}"
+   "detail": "yaw 3.14 預期 bottom {\"top\":0,\"bottom\":588,\"left\":234,\"right\":206}"
   },
   {
    "name": "主角箭頭角度：面向北、鏡頭朝北 → 朝上",
@@ -65,22 +65,37 @@
   {
    "name": "任務距離只在任務箭頭顯示（小地圖不重複）",
    "ok": true,
-   "detail": "{\"d\":11,\"arrow\":\"11 m\",\"pill\":false}"
+   "detail": "{\"d\":19,\"arrow\":\"19 m\",\"pill\":false}"
   },
   {
    "name": "目標在範圍內：小地圖有金色任務星星",
    "ok": true,
-   "detail": "金色像素 22"
+   "detail": "金色像素 13"
   },
   {
    "name": "目標太遠：邊緣出現金色指針",
    "ok": true,
-   "detail": "金色像素 12"
+   "detail": "金色像素 11"
+  },
+  {
+   "name": "目標在正北、鏡頭 yaw 0.00：指針不被「N」蓋住（外圈金色像素 > 15），停在 N 的內側",
+   "ok": true,
+   "detail": "{\"n\":28,\"r\":0.71}"
+  },
+  {
+   "name": "目標在正北、鏡頭 yaw 1.57：指針不被「N」蓋住（外圈金色像素 > 15），停在 N 的內側",
+   "ok": true,
+   "detail": "{\"n\":28,\"r\":0.7}"
+  },
+  {
+   "name": "目標在正北、鏡頭 yaw 3.14：指針不被「N」蓋住（外圈金色像素 > 15），停在 N 的內側",
+   "ok": true,
+   "detail": "{\"n\":28,\"r\":0.7}"
   },
   {
    "name": "附近有怪物：小地圖出現紅點",
    "ok": true,
-   "detail": "紅色像素 123"
+   "detail": "紅色像素 62"
   },
   {
    "name": "點小地圖：開啟大地圖分頁並暫停",
@@ -88,19 +103,19 @@
    "detail": "{\"menu\":\"map\",\"paused\":true,\"tab\":\"地圖M\"}"
   },
   {
-   "name": "大地圖：畫布保持地圖比例（84:120）並放在容器內",
+   "name": "大地圖：畫布鋪滿容器、預設放得下整個世界",
    "ok": true,
-   "detail": "{\"wrap\":[918,572],\"canvas\":[396,566],\"ratio\":0.6996466431095406,\"side\":[1001,210],\"vw\":1280,\"vh\":720,\"inside\":true}"
+   "detail": "{\"wrap\":[918,572],\"canvas\":[912,566],\"ratio\":1.6113074204946995,\"side\":[1001,210],\"vw\":1280,\"vh\":720,\"inside\":true}"
   },
   {
    "name": "大地圖：主角位置有白色箭頭",
    "ok": true,
-   "detail": "{\"px\":127,\"py\":212,\"white\":35,\"cw\":396,\"ch\":566}"
+   "detail": "{\"px\":423,\"py\":296,\"white\":89,\"cw\":912,\"ch\":566}"
   },
   {
    "name": "大地圖側欄：目前位置、任務、圖例",
    "ok": true,
-   "detail": "{\"here\":\"北境林道\",\"quest\":\"◆ 第二章　月光山谷\",\"legend\":6}"
+   "detail": "{\"here\":\"北境林道\",\"quest\":\"◆ 第二章　月光山谷\",\"legend\":10}"
   },
   {
    "name": "Esc 關閉大地圖並繼續遊戲",
@@ -120,7 +135,7 @@
   {
    "name": "選單有「地圖 M」與「小地圖」項目",
    "ok": true,
-   "detail": "背包I｜技能樹K｜隊伍P｜地圖M｜鏡頭回正R｜操作說明H｜畫質高｜小地圖開｜音樂開｜暫停Esc"
+   "detail": "背包I｜技能樹K｜隊伍P｜地圖M｜鏡頭回正R｜操作說明H｜鏡頭跟隨開｜畫質高｜小地圖開｜音樂開｜暫停Esc"
   },
   {
    "name": "關閉小地圖：畫面上消失並記住",
@@ -145,22 +160,22 @@
   {
    "name": "手機橫拿：小地圖縮小為 96 px，在畫面內且不與任務、技能列重疊",
    "ok": true,
-   "detail": "{\"mm\":[738,50,96,146],\"chipTop\":152,\"arrowBottom\":248,\"vh\":390,\"vw\":844,\"overlapChip\":false,\"overlapArrow\":false,\"overlapSkill\":false,\"mmRight\":834}"
+   "detail": "{\"mm\":[738,50,96,146],\"chipTop\":96,\"arrowBottom\":92,\"vh\":390,\"vw\":844,\"overlapChip\":false,\"overlapArrow\":false,\"overlapSkill\":false,\"mmRight\":834}"
   },
   {
    "name": "手機橫拿：點小地圖開大地圖，地圖與側欄都在畫面內",
    "ok": true,
-   "detail": "{\"canvas\":[213,304],\"inView\":true,\"h\":310}"
+   "detail": "{\"canvas\":[658,304],\"inView\":true,\"h\":310}"
   },
   {
    "name": "小地圖每次繪製 < 3 ms（256 px）",
    "ok": true,
-   "detail": "{\"mini\":0.04,\"full\":0.32}"
+   "detail": "{\"mini\":0.13,\"full\":0.85}"
   },
   {
    "name": "大地圖每次繪製 < 8 ms",
    "ok": true,
-   "detail": "{\"mini\":0.04,\"full\":0.32}"
+   "detail": "{\"mini\":0.13,\"full\":0.85}"
   },
   {
    "name": "主控台沒有錯誤",

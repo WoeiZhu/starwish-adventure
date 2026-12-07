@@ -5,9 +5,11 @@
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
+import { S } from '../data/layout'
 import { WORLD_CENTER, groundHeight } from '../data/terrain'
 import { GROVE, SPRING, RUINS, RUIN_PILLARS, HOUSES, PLAZA, SIGN, WELL, type HouseDef } from '../data/world'
 import { Landmarks } from './Landmarks'
+import { Sea } from './Sea'
 import { LAYOUT } from '../data/town'
 import { TownShell } from './town2/TownMaps'
 import { InChunk, StreamedWorld } from './Chunks'
@@ -16,13 +18,18 @@ import { buildGround } from './terrainMeshes'
 
 const ROAD_COLOR = '#efdcae'
 
-/** 遠景地面：整個世界一張低解析度網格（每 6 公尺一格），略低於區塊地面；區塊還沒載入的地方由它補上 */
+/** 遠景地面的邊長：蓋住整個世界外框再往外一大圈（遠景山脈的山腳也在上面） */
+const FAR_SIZE = 752
+/**
+ * 遠景地面：整個世界一張低解析度網格（每 8 公尺一格），略低於區塊地面；區塊還沒載入的地方由它補上。
+ * 世界變大後格子放寬一點，頂點數（約 9 千）和以前同一個量級。
+ */
 function FarGround() {
   const geo = useMemo(() => {
-    const g = buildGround(WORLD_CENTER.x - 210, WORLD_CENTER.z - 210, 420, 6)
-    // 往下沉一點：可行走範圍內沉 5 公分，丘陵沉多一點，避免從細節地面下方穿出來
+    const g = buildGround(WORLD_CENTER.x - FAR_SIZE / 2, WORLD_CENTER.z - FAR_SIZE / 2, FAR_SIZE, 8)
+    // 往下沉一點：可行走範圍內沉 5 公分，丘陵沉多一點，避免從細節地面下方穿出來（海底本來就比較低，不再多沉）
     const pos = g.getAttribute('position')
-    for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) - 0.05 - Math.min(0.6, groundHeight(pos.getX(i), pos.getZ(i)) * 0.1))
+    for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) - 0.05 - Math.min(0.6, Math.max(0, groundHeight(pos.getX(i), pos.getZ(i))) * 0.1))
     g.computeVertexNormals()
     return g
   }, [])
@@ -156,19 +163,31 @@ function Signpost() {
   )
 }
 
+// 迷霧森林的霧層：舊的霧（x −34～−18、z −34～34，每 8.5 m 一朵）隨森林拉伸後涵蓋整片森林，間距不變、朵數跟著變多。
+// 分成三段，各段所在的區塊載入時才畫（和其他地標一樣用 InChunk）。
+const MIST_X0 = S(-34, 0).x
+const MIST_SPAN = S(-18, 0).x - MIST_X0
+const MIST_Z = (() => {
+  const z0 = S(0, -34).z
+  const z1 = S(0, 34).z
+  const n = Math.round((z1 - z0) / 8.5) + 1
+  return Array.from({ length: n }, (_, i) => z0 + (i * (z1 - z0)) / (n - 1))
+})()
+const MIST_BANDS = [0, 1, 2].map((k) => MIST_Z.slice(Math.floor((k * MIST_Z.length) / 3), Math.floor(((k + 1) * MIST_Z.length) / 3)))
+
 /** 迷霧森林：一層低矮、緩慢飄動的霧氣（地面顏色由區域配色決定） */
-function Forest() {
+function Forest({ zs }: { zs: number[] }) {
   const mist = useRef<THREE.Group>(null!)
   useFrame((state) => {
     mist.current.children.forEach((m, i) => {
-      m.position.x = -34 + ((i * 5.3 + state.clock.elapsedTime * 0.35 * (1 + (i % 3) * 0.4)) % 16)
+      m.position.x = MIST_X0 + ((i * 5.3 + state.clock.elapsedTime * 0.35 * (1 + (i % 3) * 0.4)) % MIST_SPAN)
     })
   })
   return (
     <>
       <group ref={mist}>
-        {Array.from({ length: 9 }, (_, i) => (
-          <mesh key={i} position={[-30, 0.5 + (i % 3) * 0.25, -34 + i * 8.5]} scale={[6, 0.5, 3.5]}>
+        {zs.map((z, i) => (
+          <mesh key={i} position={[MIST_X0 + MIST_SPAN / 2, 0.5 + (i % 3) * 0.25, z]} scale={[6, 0.5, 3.5]}>
             <sphereGeometry args={[1, 12, 8]} />
             <meshBasicMaterial color="#e8f6ef" transparent opacity={0.28} depthWrite={false} />
           </mesh>
@@ -293,6 +312,8 @@ export function World() {
   return (
     <>
       <FarGround />
+      {/* 星砂海岸南、東兩側的海（不分區塊，一張大平面） */}
+      <Sea />
       {/* 新版城鎮：南方街道盡頭的城牆、塔、城門與屋頂（不分區塊，遠遠就看得到） */}
       {LAYOUT && <TownShell />}
       <StreamedWorld onGroundClick={handleGroundClick}>
@@ -310,9 +331,11 @@ export function World() {
         <InChunk {...SIGN}>
           <Signpost />
         </InChunk>
-        <InChunk x={-27} z={0}>
-          <Forest />
-        </InChunk>
+        {MIST_BANDS.map((zs, i) => (
+          <InChunk key={i} x={MIST_X0 + MIST_SPAN / 2} z={zs.reduce((a, b) => a + b, 0) / zs.length}>
+            <Forest zs={zs} />
+          </InChunk>
+        ))}
         <InChunk {...RUINS}>
           <Ruins />
         </InChunk>

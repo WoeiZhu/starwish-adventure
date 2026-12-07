@@ -42,9 +42,10 @@ async function open() {
   await page.evaluate(() => {
     const sw = window.__sw
     for (const u of sw.combat.units) if (u.team === 'enemy') (u.alive = false), (u.deadTime = -1e6)
-    sw.runtime.path = sw.nav.findPath(sw.runtime.player, { x: 15, z: 15 })
+    // 草原空地（舊座標 (15, 15)，用 sw.layout.stretch 換成世界座標）；世界拉開後路程變長，逾時放寬
+    sw.runtime.path = sw.nav.findPath(sw.runtime.player, sw.layout.stretch({ x: 15, z: 15 }))
   })
-  await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 60000 })
+  await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 120000 })
   return page
 }
 
@@ -62,8 +63,9 @@ const fight = (page, species) =>
       r.path = null
       r.approach = r.chase = false
       r.queuedSkill = null
-      r.player.x = h.x = 15
-      r.player.z = h.z = 10
+      const base = sw.layout.stretch({ x: 15, z: 10 }) // 舊座標 (15, 10)
+      r.player.x = h.x = base.x
+      r.player.z = h.z = base.z
       h.targetId = null
       sw.cstate.refreshParty()
       const party = c.units.filter((u) => u.team === 'party')

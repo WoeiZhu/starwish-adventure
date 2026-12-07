@@ -11,6 +11,7 @@ import { progress } from '../game/progress'
 import { runtime } from '../game/runtime'
 import { useGame } from '../game/store'
 import { interactWith, interactables, type Interactable } from '../game/story'
+import { updateWaypoints, visitRegion } from '../game/waypoints'
 import { isTouch } from '../systems/mobile'
 import { findPath } from '../systems/pathfinding'
 import { inOverworld } from '../world/maps'
@@ -431,7 +432,13 @@ export function Interactables() {
     }
     if (g.phase !== 'playing' || g.paused) return
     const { x, z } = runtime.player
-    if (inOverworld()) g.setRegion(inSafeZone(x, z) ? 'village' : regionAt(x, z))
+    if (inOverworld()) {
+      const region = inSafeZone(x, z) ? 'village' : regionAt(x, z)
+      g.setRegion(region)
+      // 去過的區域（世界地圖只顯示去過的）；傳送石 4 m 內解鎖，每 0.25 秒檢查一次
+      visitRegion(region)
+      updateWaypoints(dt)
+    }
 
     let best: Interactable | null = null
     let bestD = TALK_RANGE

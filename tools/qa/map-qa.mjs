@@ -35,6 +35,8 @@ const say = (...a) => {
   console.log(s)
 }
 const ev = (f, a) => page.evaluate(f, a)
+/** 舊座標（拉伸前）換成現在的世界座標：村外距離 ×2（src/data/layout.ts 的 stretch）。下面的 VIEWS、ROUTES 與各模式的座標都是舊座標 */
+const st = (x, z) => ev(({ x, z }) => window.__sw.layout.stretch({ x, z }), { x, z })
 
 const t0 = Date.now()
 await page.goto(URL_, { waitUntil: 'load' })
@@ -136,15 +138,17 @@ if (mode === 'shots') {
   const only = process.env.QA_ONLY
   for (const [name, x, z, yaw, dist, tilt] of VIEWS) {
     if (only && !name.startsWith(only)) continue
-    await teleport(x, z, yaw, dist, tilt)
+    const q = await st(x, z)
+    await teleport(q.x, q.z, yaw, dist, tilt)
     await page.waitForTimeout(1600)
     await page.screenshot({ path: OUT + name + '.jpg', type: 'jpeg', quality: 82 })
     say(name, { fps: await fps(), ...(await stats()) })
   }
 }
 
-/** 實際走路（點地面尋路）到目的地；回傳是否抵達與耗時 */
-async function walkTo(x, z, timeout = 40000) {
+/** 實際走路（點地面尋路）到目的地（x, z 是舊座標，內部換成世界座標）；回傳是否抵達與耗時。世界拉開後路程變長，逾時放寬 */
+async function walkTo(ox, oz, timeout = 90000) {
+  const { x, z } = await st(ox, oz)
   const t = Date.now()
   let last = null
   let still = 0
@@ -211,6 +215,7 @@ if (mode === 'logic') {
   // 1) 吊橋未放下：石環 → 星晶林只能繞主橋；放下後路徑變短
   const r = await ev(() => {
     const sw = window.__sw
+    const S = (x, z) => sw.layout.stretch({ x, z })
     const len = (p, from) => {
       if (!p) return null
       let d = 0
@@ -221,8 +226,8 @@ if (mode === 'logic') {
       }
       return Math.round(d)
     }
-    const from = { x: 27.5, z: -27 }
-    const to = { x: 19, z: -55 }
+    const from = S(27.5, -27)
+    const to = S(19, -55)
     const t0 = performance.now()
     const locked = len(sw.nav.findPath(from, to), from)
     const tLocked = Math.round(performance.now() - t0)
@@ -236,6 +241,7 @@ if (mode === 'logic') {
   })
   say('吊橋捷徑', r)
   // 2) 舊版（v1）存檔：位置剛好在河裡 → 讀檔後移到可走處、捷徑未解鎖、寶箱保留
+  //    v1～v3 存檔的座標是拉伸前的舊座標（讀檔時才套 stretch），所以這裡的 pos 刻意不換算
   const m = await ev(() => {
     const sw = window.__sw
     sw.useGame.getState().saveGame()
@@ -260,20 +266,41 @@ if (mode === 'logic') {
     }
   })
   say('舊存檔轉換', m)
-  // 3) 區域邊界追擊：主角站在草原（z > -4），石環哥布林營地在交界另一側，怪物要追過來打到主角
+  // 3) 區域邊界追擊（設計 5.3 規則 3：怪物不追出自己的區域）。
+  //    以前這裡的期望是「主角站在草原（z > -4），石環哥布林追過邊界打到主角」；現在規則改了：
+  //    主角先站在營地 r1（石環）旁邊把哥布林引出來，再走到邊界另一側（草原），哥布林要放棄、回家，不再打到主角
   await newGame(false)
-  await teleport(33.5, -1.2)
+  const camp = await ev(async () => (await import('/src/data/world.ts')).CAMPS.find((c) => c.id === 'r1'))
+  // 營地旁 2.5 m 在普通怪的發現距離（3.5 m）內
+  await teleport(camp.x - 0.5, camp.z + 2.5)
+  await page.waitForTimeout(1500)
+  const pulled = await ev(() => {
+    const sw = window.__sw
+    const gob = sw.combat.units.filter((u) => u.id.startsWith('r1-'))
+    return { heroRegion: sw.shapes.regionAt(sw.combat.units[0].x, sw.combat.units[0].z), pulled: gob.filter((g) => g.targetId === 'hero').length, of: gob.length }
+  })
+  say('引怪', pulled)
+  // 傳送到邊界另一側（草原，z = -2.5；離營地約 12.5 m，在舊規則「14 m 放棄」之內，只有新規則會讓怪物放棄）
+  await teleport(camp.x - 0.5, -2.5)
   const chase = await ev(async () => {
     const sw = window.__sw
     const h = sw.combat.units[0]
     const gob = sw.combat.units.filter((u) => u.id.startsWith('r1-'))
     const hp0 = h.hp
-    const startRegions = gob.map((g) => (g.z < -4 ? 'ruins' : 'meadow'))
     await new Promise((r) => setTimeout(r, 4000))
     const near = gob.filter((g) => Math.hypot(g.x - h.x, g.z - h.z) < 2.5).length
-    return { heroRegion: 'meadow', goblinStart: startRegions, chasingNearHero: near, heroDamaged: h.hp < hp0, aiFull: sw.sim.aiStats.full }
+    const out = {
+      heroRegion: sw.shapes.regionAt(h.x, h.z),
+      goblinRegions: gob.map((g) => sw.shapes.regionAt(g.x, g.z)),
+      stillChasing: gob.filter((g) => g.targetId === 'hero').length,
+      nearHero: near,
+      heroDamaged: h.hp < hp0,
+      aiFull: sw.sim.aiStats.full,
+    }
+    out.ok = out.heroRegion === 'meadow' && out.goblinRegions.every((r) => r === 'ruins') && out.stillChasing === 0 && out.nearHero === 0 && !out.heroDamaged
+    return out
   })
-  say('跨區追擊', chase)
+  say('跨區追擊（新規則：怪物在邊界放棄、不追進草原）', chase)
 }
 
 if (mode === 'chest') {
@@ -288,10 +315,11 @@ if (mode === 'chest') {
   const snap = () =>
     ev(() => {
       const sw = window.__sw
+      const c = sw.layout.stretch({ x: -3, z: 33 })
       return {
         opened: [...sw.progress.story.chests],
         shown: sw.story.interactables().some((i) => i.id === 'c_meadow'),
-        chunkLoaded: sw.stream.isLoaded(-3, 33),
+        chunkLoaded: sw.stream.isLoaded(c.x, c.z),
         bag: sw.progress.inventory.length,
         gold: sw.progress.gold,
       }
@@ -331,20 +359,21 @@ if (mode === 'chest') {
   const pass = a.opened.includes('c_meadow') && !a.shown && !b.shown && b.bag === a.bag && b.gold === a.gold && d.opened.includes('c_meadow') && !d.shown && d.bag === a.bag
   say('寶箱狀態維持正確', pass ? '通過' : '失敗')
   // 4) 在山谷深處存檔 → 回標題（村子一帶）→ 讀檔：要先載入山谷的區塊才放出人物
-  await teleport(0, -60)
+  const deep = await st(0, -60)
+  await teleport(deep.x, deep.z)
   await page.waitForTimeout(2500)
-  const e = await ev(async () => {
+  const e = await ev(async (deep) => {
     const sw = window.__sw
     sw.useGame.getState().saveGame()
     sw.useGame.getState().backToTitle()
     await new Promise((r) => setTimeout(r, 2500))
-    const loadedBefore = sw.stream.isLoaded(0, -60)
+    const loadedBefore = sw.stream.isLoaded(deep.x, deep.z)
     const t0 = performance.now()
     sw.useGame.getState().continueGame()
     const hiddenWhileLoading = sw.stream.isPriming()
     while (sw.stream.isPriming() && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 16))
     return { loadedBefore, hiddenWhileLoading, readyMs: Math.round(performance.now() - t0), primeMs: sw.stream.stats().primeMs, region: JSON.parse(localStorage.getItem('starwish.save.v1')).region }
-  })
+  }, deep)
   say('山谷存檔後讀檔', e)
 }
 

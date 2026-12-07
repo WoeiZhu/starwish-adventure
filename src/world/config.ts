@@ -27,3 +27,12 @@ export const AI = {
 /** 世界種子與程序生成版本：之後的支線區塊用（種子＋區塊座標＋版本決定內容） */
 export const WORLD_SEED = 20261123
 export const GENERATOR_VERSION = 1
+
+/** 區塊種子：只由世界種子、區塊座標、生成器版本決定（雜湊，與載入順序無關） */
+export function chunkSeed(cx: number, cz: number, version = GENERATOR_VERSION, world = WORLD_SEED) {
+  let h = Math.imul(world ^ 0x9e3779b9, 0x85ebca6b)
+  h = Math.imul(h ^ (cx * 0x27d4eb2d), 0xc2b2ae35)
+  h = Math.imul(h ^ (cz * 0x165667b1), 0x27d4eb2d)
+  h = Math.imul(h ^ version, 0x85ebca6b)
+  return (h ^ (h >>> 16)) >>> 0
+}

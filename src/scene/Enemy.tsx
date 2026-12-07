@@ -7,6 +7,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { modelUrl } from '../data/appearance'
+import { scaleLevel } from '../data/enemies'
 import { enemyAt, hero } from '../game/combat/state'
 import { animDt, flashGlow } from '../game/combat/feel'
 import type { Unit } from '../game/combat/types'
@@ -14,9 +15,10 @@ import { runtime } from '../game/runtime'
 import { useGame } from '../game/store'
 import { ModelBoundary } from './characters/CharacterModel'
 import { addPose, crossFade, useClipModel } from './characters/clipModel'
+import { tintMaterialColor } from './enemyTint'
 import { Slime } from './Slime'
 
-type Kind = 'slime' | 'goblin' | 'guardian' | 'wolf' | 'mushroom' | 'crystal' | 'stag' | 'boar' | 'bat' | 'lizard' | 'crab'
+export type Kind = 'slime' | 'goblin' | 'guardian' | 'wolf' | 'mushroom' | 'crystal' | 'stag' | 'boar' | 'bat' | 'lizard' | 'crab'
 
 /** 新怪物（v002 角色包）：動作片段名稱統一為 Idle / Walk / Run / Attack / Hit / Death */
 const V2 = (id: string) => modelUrl(`starwish-characters-20261126-v002/${id}/character-game.web.glb`)
@@ -225,7 +227,7 @@ const CONFIG: Record<Kind, KindConfig> = {
 }
 
 /** 外觀模型：依種族；史萊姆的精英與 Boss 也是史萊姆（放大＋王冠） */
-function kindOf(u: Unit): Kind {
+export function kindOf(u: Unit): Kind {
   switch (u.species) {
     case 'golem':
       return 'guardian'
@@ -252,11 +254,12 @@ const TIER_SCALE = { normal: 1, elite: 1.4, boss: 2 }
 /** 史萊姆王子、史萊姆王的放大倍率（史萊姆本身很矮） */
 const SLIME_TIER_SCALE = { normal: 1, elite: 1.7, boss: 2.5 }
 
-/** 等級越高怪物越大（與 state.ts 的 setEnemyLevel 同一公式）；再乘上種族與階級的體型 */
-function levelFactor(u: Unit, kind: Kind) {
-  let k = 1 + (u.baseLevel - 1) * 0.12
+/** 等級越高怪物越大（與 state.ts 的 setEnemyLevel 同一公式，等級同樣只算到 ENEMY.scaleLevelCap）；再乘上種族與階級的體型 */
+export function levelFactor(u: Unit, kind: Kind) {
+  const level = scaleLevel(u.baseLevel)
+  let k = 1 + (level - 1) * 0.12
   // 第二章的營地從 6 級起跳：從 6 級開始才慢慢變大，避免幼狼長得比主角還大
-  if (CONFIG[kind].tierScale) k = (1 + Math.max(0, u.baseLevel - 6) * 0.05) * TIER_SCALE[u.tier]
+  if (CONFIG[kind].tierScale) k = (1 + Math.max(0, level - 6) * 0.05) * TIER_SCALE[u.tier]
   if (u.tier === 'normal' && u.species === 'goblin') k *= GOBLIN_NORMAL_SCALE
   if (kind === 'slime') k *= SLIME_TIER_SCALE[u.tier]
   return k
@@ -509,7 +512,7 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
     body.current.position.z = lunge - recoil
     body.current.rotation.x = -recoil
 
-    // 受擊閃白；狂暴時泛紅；史萊姆依個體染色
+    // 受擊閃白；狂暴時泛紅；史萊姆依個體染色（其他物種把底色乘上個體色的色調，白色不變，見 enemyTint.ts）
     const flashing = u.hitFlash > 0
     // 霧隱古堡的 Boss：依代表色染色，並帶一點會呼吸的同色微光
     const castleBoss = u.castle !== null && u.castle !== 'minion'
@@ -525,7 +528,7 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
       if (!retint) return
       if (cfg.tint) mat.color.copy(WHITE).lerp(new THREE.Color(u.color), TINT_AMOUNT[u.tier])
       else if (castleBoss) mat.color.copy(base[i]).lerp(new THREE.Color(u.color), 0.22)
-      else mat.color.copy(base[i])
+      else tintMaterialColor(base[i], u.color, u.tier, mat.color)
     })
   })
 

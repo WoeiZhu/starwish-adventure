@@ -6,7 +6,11 @@ import type { Gender } from '../data/appearance'
 import { QUALITIES, SLOTS, type Item } from '../data/items'
 import { BRIDGES } from '../data/terrain'
 import { TOWN_BOUNDS, TOWN_ID, TOWN_PORTAL, TOWN_SPAWN, type MapId } from '../data/town'
-import { BOUNDS, refreshGates, regionAt, type RegionId } from '../data/world'
+import { stretch } from '../data/layout'
+import { REGION_IDS } from '../data/regions'
+import { WAYPOINTS } from '../data/waypoints'
+import { BOUNDS, SPAWN, regionAt, type RegionId } from '../data/world'
+import { refreshFrontier } from './frontier'
 import { isTownBlocked, nearestWalkableOverworld } from '../systems/pathfinding'
 import { CASTLE_ID } from '../world/maps'
 import { STORY_STEPS, progress, type CastleProgress, type MemberProgress, type StoryState } from './progress'
@@ -28,9 +32,17 @@ let activeSlot = 1
  *      捷徑視為未解鎖；位置若剛好落在新地形（河流、山脊）裡，移到最近的可走處
  *   3：加上 mapId（所在地圖：主線世界 / 星光鎮）與 returnPortal（在城裡時，出城後回到的位置）。
  *      讀到 1、2 版：當作在主線世界、沒有返回位置，其他進度照舊
+ *   4：世界拉開（村外距離 ×2，layout.ts 的 stretch）。野外座標是新座標。讀到 1～3 版：
+ *      野外的 pos 與 returnPortal 先限制在舊的可走範圍，再套 stretch，之後照原流程移到最近的可走處；
+ *      城鎮、古堡裡的 pos 不換算
  *   （3 版之後加的 bench＝休息名單是選填欄位：沒有就當作全員出戰，不用升版本）
+ *   （4 版之後加的 waypoints＝已解鎖的傳送石、regions＝去過的區域也是選填欄位，不用升版本：沒有 waypoints 就是都沒解鎖；
+ *    沒有 regions 就依主線進度補上已經去過的區域，不分版本，因為這個欄位加進來之前存的 4 版也沒有）
  */
-const VERSION = 3
+const VERSION = 4
+/** 4 版以前的野外座標（拉伸前）：可走範圍與舊的後備位置 */
+const LEGACY_BOUNDS = { minX: -37, maxX: 37, minZ: -72, maxZ: 37 }
+const LEGACY_FALLBACK = { x: 0, z: 6 }
 // 'intro_town'：第一次進星光鎮的過場已經看過（game/cutscene.ts 的 INTRO_FLAG；這裡寫死字串，避免模組互相引用）
 const UNLOCK_IDS = new Set([...BRIDGES.filter((b) => b.locked).map((b) => b.id), 'intro_town'])
 const STEPS: readonly StoryState['step'][] = STORY_STEPS
@@ -67,6 +79,29 @@ export interface SaveData {
   unlocks: string[]
   /** 霧隱古堡的挑戰進度（選填欄位，舊存檔沒有） */
   castle: CastleProgress
+  /** 已解鎖的傳送石 id（選填欄位，舊存檔沒有：都沒解鎖） */
+  waypoints: string[]
+  /** 去過的區域（選填欄位，舊存檔沒有：依主線進度補） */
+  regions: RegionId[]
+}
+
+const WAYPOINT_IDS = new Set(WAYPOINTS.map((w) => w.id))
+const REGION_SET = new Set<string>(REGION_IDS)
+
+/** 沒有 regions 欄位的存檔（不分版本）：依主線進度補上已經去過的區域。星光村一律補；到過 talk 補草原、森林、石環；到過 c2_scout 補林道與山谷 */
+function backfillRegions(step: StoryState['step']): RegionId[] {
+  const reached = (s: StoryState['step']) => STEPS.indexOf(step) >= STEPS.indexOf(s)
+  const out: RegionId[] = ['village']
+  if (reached('talk')) out.push('meadow', 'forest', 'ruins')
+  if (reached('c2_scout')) out.push('northwoods', 'valley')
+  return out
+}
+
+/** 去過的區域：沒有欄位就依進度補；有欄位就只留認得的、不重複，星光村一律在 */
+function readRegions(r: unknown, step: StoryState['step']): RegionId[] {
+  if (!Array.isArray(r)) return backfillRegions(step)
+  const list = [...new Set(r.filter((x): x is RegionId => typeof x === 'string' && REGION_SET.has(x)))]
+  return list.includes('village') ? list : ['village', ...list]
 }
 
 /** 專屬裝備的資料要完整（部位、品質、編號都要對），不然丟掉 */
@@ -125,6 +160,8 @@ export function writeSave(profile: SaveProfile, pos: { x: number; z: number }, m
     story: progress.story,
     unlocks: progress.unlocks,
     castle: progress.castle,
+    waypoints: progress.waypoints,
+    regions: progress.regions,
   }
   try {
     localStorage.setItem(slotKey(activeSlot), JSON.stringify(data))
@@ -143,16 +180,21 @@ export function readSave(slot = activeSlot): SaveData | null {
     const raw = localStorage.getItem(slotKey(slot))
     if (!raw) return null
     const d = JSON.parse(raw) as Partial<SaveData>
-    if (![1, 2, VERSION].includes(d.version ?? 0) || !d.profile || !d.members || !(d.profile.classId in CLASSES) || !HERO_CLASSES.includes(d.profile.classId)) return null
+    if (![1, 2, 3, VERSION].includes(d.version ?? 0) || !d.profile || !d.members || !(d.profile.classId in CLASSES) || !HERO_CLASSES.includes(d.profile.classId)) return null
     const heroClass = d.profile.classId
     // 1、2 版沒有 mapId：一律當作在主線世界
     const mapId: MapId = d.mapId === TOWN_ID || d.mapId === CASTLE_ID ? d.mapId : 'overworld'
     const defaultRet = mapId === CASTLE_ID ? CASTLE_PORTAL.ret : TOWN_PORTAL.ret
+    // 4 版以前的野外座標是拉伸前的：先限制在舊範圍內，再套 stretch（落點、後備位置 (0, 6) 拉伸後就是 SPAWN）
+    const legacy = (d.version ?? 0) < 4
+    const bounds = legacy ? LEGACY_BOUNDS : BOUNDS
+    const fallback = legacy ? LEGACY_FALLBACK : SPAWN
+    const toWorld = (p: { x: number; z: number }) => (legacy ? stretch(p) : p)
     let pos: { x: number; z: number }
     let returnPortal: MapSpot | null = null
     if (mapId === 'overworld') {
       // 位置：限制在可行走範圍內；落在障礙物裡（例如舊存檔站的地方後來變成河）就移到最近的可走處
-      pos = nearestWalkableOverworld({ x: num(d.pos?.x, BOUNDS.minX, BOUNDS.maxX, 0), z: num(d.pos?.z, BOUNDS.minZ, BOUNDS.maxZ, 6) })
+      pos = nearestWalkableOverworld(toWorld({ x: num(d.pos?.x, bounds.minX, bounds.maxX, fallback.x), z: num(d.pos?.z, bounds.minZ, bounds.maxZ, fallback.z) }))
     } else {
       // 城裡：位置要在城鎮範圍內的可走處，不行就放回進城落點
       const p = { x: num(d.pos?.x, TOWN_BOUNDS.minX, TOWN_BOUNDS.maxX, TOWN_SPAWN.x), z: num(d.pos?.z, TOWN_BOUNDS.minZ, TOWN_BOUNDS.maxZ, TOWN_SPAWN.z) }
@@ -161,9 +203,9 @@ export function readSave(slot = activeSlot): SaveData | null {
       if (mapId === CASTLE_ID) pos = { x: CASTLE_SPAWN.x, z: CASTLE_SPAWN.z }
       // 返回位置：缺少或超出野外範圍就用城門外的預設位置；落在障礙物裡就移到最近的可走處
       const r = d.returnPortal
-      const ok = r && Number.isFinite(r.x) && Number.isFinite(r.z) && r.x >= BOUNDS.minX && r.x <= BOUNDS.maxX && r.z >= BOUNDS.minZ && r.z <= BOUNDS.maxZ
+      const ok = r && Number.isFinite(r.x) && Number.isFinite(r.z) && r.x >= bounds.minX && r.x <= bounds.maxX && r.z >= bounds.minZ && r.z <= bounds.maxZ
       returnPortal = ok
-        ? { ...nearestWalkableOverworld(r), facing: Number.isFinite(r.facing) ? r.facing : defaultRet.facing }
+        ? { ...nearestWalkableOverworld(toWorld(r)), facing: Number.isFinite(r.facing) ? r.facing : defaultRet.facing }
         : { ...defaultRet }
     }
     const outside = returnPortal ?? pos
@@ -178,6 +220,18 @@ export function readSave(slot = activeSlot): SaveData | null {
       (i): i is Item => !!i && typeof i.uid === 'string' && SLOTS.includes(i.slot) && typeof i.stats === 'object',
     )
     const uids = new Set(inventory.map((i) => i.uid))
+    // 階段 C 的舊存檔沒有劇情欄位：直接挑戰 Boss
+    const story: StoryState =
+      d.story && STEPS.includes(d.story.step)
+        ? {
+            step: d.story.step,
+            huntKills: Math.round(num(d.story.huntKills, 0, 99, 0)),
+            chests: Array.isArray(d.story.chests) ? d.story.chests.filter((c) => typeof c === 'string') : [],
+            // 第二章以前的存檔沒有這兩個欄位
+            c2Wolf: Math.round(num(d.story.c2Wolf, 0, 99, 0)),
+            c2Shroom: Math.round(num(d.story.c2Shroom, 0, 99, 0)),
+          }
+        : { step: 'boss', huntKills: 0, chests: [], c2Wolf: 0, c2Shroom: 0 }
     const members = {} as Record<ClassId, MemberProgress>
     for (const c of CLASS_ORDER) {
       const m = d.members[c]
@@ -215,21 +269,13 @@ export function readSave(slot = activeSlot): SaveData | null {
       bossHp: Object.fromEntries(
         Object.entries(d.bossHp && typeof d.bossHp === 'object' ? d.bossHp : {}).filter(([k, v]) => (k === 'boss' || k === 'boss2') && typeof v === 'number' && v > 0 && v < 1),
       ),
-      // 階段 C 的舊存檔沒有劇情欄位：直接挑戰 Boss
-      story:
-        d.story && STEPS.includes(d.story.step)
-          ? {
-              step: d.story.step,
-              huntKills: Math.round(num(d.story.huntKills, 0, 99, 0)),
-              chests: Array.isArray(d.story.chests) ? d.story.chests.filter((c) => typeof c === 'string') : [],
-              // 第二章以前的存檔沒有這兩個欄位
-              c2Wolf: Math.round(num(d.story.c2Wolf, 0, 99, 0)),
-              c2Shroom: Math.round(num(d.story.c2Shroom, 0, 99, 0)),
-            }
-          : { step: 'boss', huntKills: 0, chests: [], c2Wolf: 0, c2Shroom: 0 },
+      story,
       // 1 版沒有這個欄位；只保留目前地圖上存在的捷徑 id
       unlocks: Array.isArray(d.unlocks) ? [...new Set(d.unlocks.filter((u) => typeof u === 'string' && UNLOCK_IDS.has(u)))] : [],
       castle: readCastle(d.castle, uids),
+      // 選填欄位：沒有就沒解鎖任何傳送石；只留目前存在的 id
+      waypoints: Array.isArray(d.waypoints) ? [...new Set(d.waypoints.filter((w): w is string => typeof w === 'string' && WAYPOINT_IDS.has(w)))] : [],
+      regions: readRegions(d.regions, story.step),
     }
   } catch {
     return null
@@ -249,7 +295,11 @@ export function applySave(d: SaveData) {
   progress.story = d.story
   progress.unlocks = [...d.unlocks]
   progress.castle = d.castle
-  refreshGates(progress.unlocks)
+  progress.waypoints = [...d.waypoints]
+  progress.regions = [...d.regions]
+  // 吊橋與新區域的關卡（劇情與等級剛換成存檔的值）。這時隊伍還是讀檔前的，heroLevel() 看的主角可能不是存檔的那一位：
+  // 流程裡要等隊伍重建後再刷新一次（store.ts 的 continueGame），這裡的只負責不看隊伍的部分（吊橋）
+  refreshFrontier()
 }
 
 export function clearSave(slot = activeSlot) {

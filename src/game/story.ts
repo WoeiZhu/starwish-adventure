@@ -4,16 +4,18 @@ import { CASTLE_NAME, CASTLE_PORTAL, CASTLE_STELE } from '../data/castle'
 import { CLASSES, type ClassId } from '../data/classes'
 import { QUALITIES, describeStats, itemScore, makeItem, type Quality } from '../data/items'
 import { CLASS_WEAPONS, TIER_MIN_LEVEL, type WeaponModel } from '../data/weaponModels'
-import { DRAW_LEVER, DRAW_NOTICE } from '../data/terrain'
+import { DRAW_LEVER, DRAW_NOTICE, FRONTIER_GATES, gateNotice } from '../data/terrain'
 import { TOWN_BUILDING_NAME, TOWN_DOORS, TOWN_NAME, TOWN_NPCS, type TownBuildingId, type TownNpcRole } from '../data/town'
-import { CHESTS, EVENT_SPOTS, GROVE, MERCHANT, NPC_ELDER, REGION_NAME, RUINS, SPRING, STELE, VALLEY_SPOTS } from '../data/world'
+import { REGIONS } from '../data/regions'
+import { AREA_BOSSES, CAMPS, CHESTS, EVENT_SPOTS, GROVE, MERCHANT, NPC_ELDER, REGION_NAME, RUINS, regionAt, SPRING, STELE, VALLEY_SPOTS } from '../data/world'
 import { sfx } from '../systems/sfx'
 import { inCastle, inOverworld, inTown } from '../world/maps'
 import { castleBoard, castleQuest, castleTarget, castleUnlocked, restartCastle } from './castle'
 import { burst, flash, pillar, ring, shake } from './combat/fx'
 import { addFeed, addFloater, combat, companionClasses, hero, partySize, recruitAlly, refreshParty, spawnEnemy, stashedUnits } from './combat/state'
 import type { Unit } from './combat/types'
-import { C2_HUNT_GOAL, HUNT_GOAL, addItem, equip, equippedBy, equippedItem, progress, storyReached, unlock, type StoryStep } from './progress'
+import { closedGates, frontierOpen, gateNoticeText, regionOpen } from './frontier'
+import { C2_HUNT_GOAL, HUNT_GOAL, addItem, equip, equippedBy, equippedItem, progress, setStoryStep, storyReached, unlock, type StoryStep } from './progress'
 import { runtime } from './runtime'
 import { useGame, type Choice } from './store'
 
@@ -33,6 +35,11 @@ export interface Interactable {
 }
 
 const SPOTS = [EVENT_SPOTS.meadow, EVENT_SPOTS.forest, EVENT_SPOTS.ruins]
+/** 任務箭頭的後備目標（場上找不到對應的怪時）：指向營地的位置，不寫死座標 */
+const campSpot = (id: string) => {
+  const c = CAMPS.find((x) => x.id === id)!
+  return { x: c.x, z: c.z }
+}
 /** 第二章的夥伴：從哪一步開始出現、在哪裡、事件怪物的標記 */
 const VALLEY_MATES: { classId: ClassId; from: StoryStep; spot: keyof typeof VALLEY_SPOTS; facing: number; tag: string; hint: string }[] = [
   { classId: 'apothecary', from: 'c2_hunt', spot: 'herb', facing: 0.4, tag: 'ev_herb', hint: '（新夥伴）山谷中央的蘑菇群附近有人呼救，跟著綠色箭頭走' },
@@ -261,6 +268,10 @@ export function interactables(): Interactable[] {
     list.push({ id: 'lever', kind: 'lever', ...DRAW_LEVER, facing: 0, name: '吊橋絞盤', verb: '轉動', marker: false })
     list.push({ id: 'notice', kind: 'notice', ...DRAW_NOTICE, facing: Math.PI, name: '告示牌', verb: '閱讀', marker: false })
   }
+  // 新區域的關卡還沒開放：旁邊的告示牌寫推薦等級（和吊橋告示牌同一套提示）
+  for (const g of closedGates()) {
+    list.push({ id: `notice_${g.id}`, kind: 'notice', ...gateNotice(g), facing: g.rot + Math.PI, name: `${g.name}：${gateNoticeText(g)}`, verb: '閱讀', marker: false })
+  }
   for (const c of CHESTS) {
     if (!s.chests.includes(c.id)) {
       list.push({ id: c.id, kind: 'chest', x: c.x, z: c.z, facing: c.rot, name: '寶箱', verb: '開啟', marker: false })
@@ -275,9 +286,13 @@ const bossAlive = () => tagAlive('boss')
 
 /**
  * 區域首領何時開始定期重生：森林精英在救出森林夥伴之後、石環 Boss 在第一章完成之後、
- * 星晶林的魔靈在第二章擊碎星晶簇之後、月泉的靈鹿在第二章完成之後
+ * 星晶林的魔靈在第二章擊碎星晶簇之後、月泉的靈鹿在第二章完成之後；
+ * 新四區的首領在所屬區域的關卡開放之後（第二章完成、主角等級夠）
  */
 export function areaBossUnlocked(id: string) {
+  const def = AREA_BOSSES.find((d) => d.id === id)
+  const gate = def && FRONTIER_GATES.find((g) => g.region === regionAt(def.x, def.z))
+  if (gate) return frontierOpen(gate.id)
   if (id === 'ab_ruins') return storyReached('done')
   if (id === 'ab_grove') return storyReached('c2_boss') && !combat.units.some((u) => u.tag === 'ev_grove')
   if (id === 'ab_spring') return storyReached('c2_done')
@@ -295,7 +310,7 @@ function say(speaker: string, lines: string[], choices?: Choice[], onEnd?: () =>
 }
 
 function setStep(step: typeof progress.story.step, feed: string) {
-  story().step = step
+  setStoryStep(step)
   addFeed(`任務更新：${feed}`, '#b8860b')
   sfx.levelUp()
   // 第二章的新夥伴出現：明確告訴玩家去哪找
@@ -697,11 +712,20 @@ function talkCompanion(c: ClassId) {
 function openChest(id: string) {
   const def = CHESTS.find((c) => c.id === id)
   if (!def || story().chests.includes(id)) return
-  const tier = CHESTS.indexOf(def) // 草原 → 森林 → 石環，獎勵越來越好
-  const quality = (tier + 1) as Quality
-  const item = makeItem(tier === 1 ? 'armor' : 'weapon', hero().level + 1, quality, heroClass())
+  let item
+  let gold
+  const top = def.region ? REGIONS[def.region].levels?.[1] : undefined
+  if (def.region && top) {
+    // 新四區的寶箱：裝備等級用所在區域的等級上限；每區第一個給史詩防具、第二個給傳說武器；金幣 = 等級上限 × 6
+    const nth = CHESTS.filter((c) => c.region === def.region).indexOf(def)
+    item = makeItem(nth === 0 ? 'armor' : 'weapon', top, (3 + nth) as Quality, heroClass())
+    gold = top * 6
+  } else {
+    const tier = CHESTS.indexOf(def) // 草原 → 森林 → 石環，獎勵越來越好
+    item = makeItem(tier === 1 ? 'armor' : 'weapon', hero().level + 1, (tier + 1) as Quality, heroClass())
+    gold = 30 + tier * 40
+  }
   if (!addItem(item)) return useGame.getState().showToast('背包已滿，整理後再來開寶箱')
-  const gold = 30 + tier * 40
   story().chests.push(id)
   progress.gold += gold
   progress.potions += 2
@@ -788,8 +812,16 @@ export function interactWith(id: string) {
   else if (it.kind === 'grove') touchGrove()
   else if (it.kind === 'spring') useSpring()
   else if (it.kind === 'lever') lowerBridge()
+  else if (it.kind === 'notice' && it.id.startsWith('notice_gate_')) readGateNotice(it.id.slice('notice_'.length))
   else if (it.kind === 'notice') say('告示牌', ['「吊橋已收起。」', '絞盤在河的對岸。從月光山谷那一側過來，就能把橋放下。'])
   else useAltar()
+}
+
+/** 新區域關卡旁的告示牌：寫著前方的區域與推薦等級 */
+function readGateNotice(gateId: string) {
+  const g = FRONTIER_GATES.find((x) => x.id === gateId)
+  if (!g) return
+  say('告示牌', [`「前方是${REGION_NAME[g.region]}，路況險峻。」`, `${gateNoticeText(g)}。`])
 }
 
 /** 星光村的傳送門：進入霧隱古堡 */
@@ -878,10 +910,11 @@ export function questTarget(): { x: number; z: number } | null {
   const s = story()
   const h = hero()
   const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z)
+  // 關卡還沒開的區域裡的怪（新四區的營地從開局就在）走不到，箭頭不能指過去；關卡開了就自動算進來
   const nearestOf = (pick: (u: Unit) => boolean) => {
     let best: Unit | null = null
     for (const u of combat.units) {
-      if (u.team !== 'enemy' || !u.alive || !pick(u)) continue
+      if (u.team !== 'enemy' || !u.alive || !pick(u) || !regionOpen(u.homeRegion ?? regionAt(u.x, u.z))) continue
       if (!best || dist(u, h) < dist(best, h)) best = u
     }
     return best
@@ -891,7 +924,7 @@ export function questTarget(): { x: number; z: number } | null {
     case 'done':
       return NPC_ELDER
     case 'hunt':
-      return nearestOf((u) => u.species === 'slime' && u.tier === 'normal') ?? { x: -9, z: 21 }
+      return nearestOf((u) => u.species === 'slime' && u.tier === 'normal') ?? campSpot('m1')
     case 'recruit': {
       // 夥伴已經答應、但事件怪還沒打完：箭頭先指向那個地點，不要跳去下一位
       const open = ['ev_meadow', 'ev_forest'].findIndex((t) => pending[t])
@@ -906,7 +939,7 @@ export function questTarget(): { x: number; z: number } | null {
     case 'c2_scout':
       return STELE
     case 'c2_hunt':
-      return nearestOf((u) => u.species === 'wolf' || u.species === 'mushroom') ?? { x: -10, z: -48 }
+      return nearestOf((u) => u.species === 'wolf' || u.species === 'mushroom') ?? campSpot('v1')
     case 'c2_crystal':
       return nearestOf((u) => u.tag === 'ev_grove') ?? GROVE
     case 'c2_boss':

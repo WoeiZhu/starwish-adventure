@@ -30,7 +30,8 @@ export const travel = {
   switches: 0,
 }
 
-function clearMotion() {
+/** 清掉走路、自動靠近、排隊技能、閃避等移動狀態（換地圖、傳送都要先清） */
+export function clearMotion() {
   runtime.path = null
   runtime.approach = false
   runtime.queuedSkill = null
@@ -71,7 +72,7 @@ export function enterMap(id: MapId, at: MapSpot) {
 }
 
 /** 強敵（事件戰、精英、首領）還在追：不能換地圖，不然入口就成了逃離強敵的捷徑 */
-const chased = () => combat.units.some((u) => u.team === 'enemy' && u.alive && u.targetId !== null && (u.tag !== null || u.tier !== 'normal'))
+export const chased = () => combat.units.some((u) => u.team === 'enemy' && u.alive && u.targetId !== null && (u.tag !== null || u.tier !== 'normal'))
 
 /** 從星光村的傳送門進入霧隱古堡（story.ts 的對話選項呼叫） */
 export function goCastle() {

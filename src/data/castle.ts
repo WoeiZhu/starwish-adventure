@@ -3,6 +3,7 @@
 // 角色一律站在 y = 0，所以只開放平坦的庭院、城門與石橋；主堡前的階梯與平台有高度，不開放。
 import { modelUrl } from './appearance'
 import type { Species } from './enemies'
+import { S } from './layout'
 import type { GateVolume, Trigger } from './town'
 import type { Collider } from './world'
 
@@ -23,7 +24,7 @@ export const CASTLE_SAFE_Z = 33.5
 /** 入口的挑戰石碑：看進度、重新挑戰 */
 export const CASTLE_STELE = { x: -2.1, z: 36.6 }
 /** 主線世界（星光村）裡的傳送門，第一章完成後出現；離開城堡時回到門前 */
-export const CASTLE_PORTAL = { x: 6.5, z: 0, facing: -0.35, ret: { x: 5.4, z: 2.3, facing: -0.35 } }
+export const CASTLE_PORTAL = { ...S(6.5, 0), facing: -0.35, ret: { ...S(5.4, 2.3), facing: -0.35 } }
 
 export const CASTLE_BOUNDS = { minX: -31, maxX: 31, minZ: -29, maxZ: 48.6 }
 /** 怪物兵營（模型約 10×7 m，正面朝 +Z） */

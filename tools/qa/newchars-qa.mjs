@@ -41,8 +41,8 @@ await ev(() => {
 })
 await ready()
 
-// 傳送到空曠處（城南草原）
-const SPOT = { x: 0, z: 8 }
+// 傳送到空曠處（城南草原）：舊座標 (0, 8) 用 sw.layout.stretch 換成世界座標
+const SPOT = await ev(() => window.__sw.layout.stretch({ x: 0, z: 8 }))
 async function setup() {
   await ev((SPOT) => {
     const sw = window.__sw
@@ -131,10 +131,12 @@ for (const [sp, name] of SPECIES) {
 
 // ── 城門守衛 ──
 await setup()
-await ev(() => {
+await ev(async () => {
   const sw = window.__sw
-  sw.runtime.player.x = 0.2
-  sw.runtime.player.z = 25
+  // 站在南方城門前 11.2 m（城門位置取資料座標 terrain.ts 的 ENTRANCES）
+  const gate = (await import('/src/data/terrain.ts')).ENTRANCES.find((g) => g.id === 'gate_south')
+  sw.runtime.player.x = gate.x
+  sw.runtime.player.z = gate.z - 11.2
   sw.runtime.player.facing = 0
   sw.cam.yaw = Math.PI
   sw.cam.yawT = Math.PI
@@ -153,6 +155,7 @@ await setup()
 await ev(() => {
   const sw = window.__sw
   sw.progress.story.step = 'talk'
+  // 刻意不換算：這一項要的是「離村長約 25 m」（箭頭距離標籤 2x m），(0, 20) 在世界拉開後仍然離村長 25 m
   sw.runtime.player.x = 0
   sw.runtime.player.z = 20
   sw.cam.yaw = Math.PI

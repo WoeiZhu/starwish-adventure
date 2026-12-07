@@ -216,9 +216,10 @@ await shot('07_village_potion_crate')
 check('村子商人旁邊有藥水擺設（紅藍綠 3 瓶）', (await lootNear(vm.x, vm.z, 1.8)) === 3)
 await ev(() => {
   const sw = window.__sw
-  sw.runtime.path = sw.nav.findPath(sw.runtime.player, { x: 6, z: 27 })
+  // 草原空地（舊座標 (6, 27)，換成世界座標）；世界拉開後路程變長，逾時放寬
+  sw.runtime.path = sw.nav.findPath(sw.runtime.player, sw.layout.stretch({ x: 6, z: 27 }))
 })
-await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 40000 })
+await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 90000 })
 await ev(() => {
   const sw = window.__sw
   const p = sw.runtime.player
@@ -285,12 +286,14 @@ check('四種掉落物都用模型顯示', drops.visibleLoot === 4 && drops.drop
 
 // ── 5. 寶箱：關著是模型，打開後留在原地並播放開箱 ──
 await newGame('knight')
-const toChest = await ev(() => {
+// 寶箱位置取資料座標（world.ts 的 CHESTS）；走到寶箱北邊 1.6 m
+const chest = await ev(async () => (await import('/src/data/world.ts')).CHESTS.find((c) => c.id === 'c_meadow'))
+const toChest = await ev(({ x, z }) => {
   const sw = window.__sw
-  sw.runtime.path = sw.nav.findPath(sw.runtime.player, { x: -3, z: 31.4 })
+  sw.runtime.path = sw.nav.findPath(sw.runtime.player, { x, z: z - 1.6 })
   return !!sw.runtime.path
-})
-await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 40000 })
+}, chest)
+await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 90000 })
 // 主角站在寶箱北邊；鏡頭在主角後上方，隊友移開
 await ev(() => {
   const sw = window.__sw
@@ -301,11 +304,11 @@ await ev(() => {
 })
 await wait(1200)
 await shot('05a_chest_closed')
-const closed = await lootNear(-3, 33, 0.8)
+const closed = await lootNear(chest.x, chest.z, 0.8)
 await ev(() => window.__sw.story.interactWith('c_meadow'))
 await wait(1500)
 await shot('05b_chest_opened')
-const opened = { n: await lootNear(-3, 33, 0.8), chests: await ev(() => window.__sw.progress.story.chests) }
+const opened = { n: await lootNear(chest.x, chest.z, 0.8), chests: await ev(() => window.__sw.progress.story.chests) }
 check('寶箱：開啟前顯示模型', toChest && closed === 1, `models=${closed}`)
 check('寶箱：開啟後模型留在原地', opened.chests.includes('c_meadow') && opened.n === 1, JSON.stringify(opened))
 

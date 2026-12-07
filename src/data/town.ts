@@ -5,6 +5,7 @@ import NAV from '../../public/models/starwish-town-meshy-20261123-v001/navigatio
 import CONFIG from '../../public/models/starwish-town-meshy-20261123-v001/town-config.json'
 import NPCS from '../../public/models/starwish-town-meshy-20261123-v001/npc-placement.json'
 import { modelUrl } from './appearance'
+import { CORE_BOX } from './regionShapes'
 import {
   ACTIVE_LAYOUT,
   blockersOf,
@@ -77,14 +78,14 @@ if (!portalOk) console.warn('[town] town-config.json 的 externalPortal 還沒�
 const xyz = (v: number[] | null | undefined) => (v ? { x: v[0], z: v[2] } : { x: 0, z: 0 })
 /**
  * 新版：入口是門洞內側那一半（本地座標城門往內 2.2 m 的方塊，轉到世界座標），
- * 主線世界可行走範圍到 z = 37，所以方塊的南緣夾在 37.2。回來時站在城門外。
+ * 主線世界可行走範圍的南緣（拉伸後 z = 76，南方街道關卡在 74.4）加 0.2 m，方塊的南緣夾在那裡。回來時站在城門外。
  */
 function worldTrigger(): Trigger {
   const L = LAYOUT!
   const g = L.gate ?? { x: L.arch!.x, z: L.arch!.z }
   const local = { minX: L.exit.minX, maxX: L.exit.maxX, minZ: g.z - 2.2, maxZ: g.z + 0.2 }
   const w = boxToWorld(L, local)
-  return boxTrigger({ ...w, maxZ: Math.min(w.maxZ, 37.2) })
+  return boxTrigger({ ...w, maxZ: Math.min(w.maxZ, CORE_BOX.maxZ + 0.2) })
 }
 export const TOWN_PORTAL = {
   sourceMapId: 'overworld' as MapId,
@@ -93,7 +94,8 @@ export const TOWN_PORTAL = {
   /** 城門模型的旋轉：模型正面是 +Z，轉半圈讓正面朝北 */
   rot: EP.gateRotationY ?? Math.PI,
   trigger: LAYOUT ? worldTrigger() : ({ ...xyz(EP.positionThree), r: portalOk ? (EP.radius ?? 0.9) : 0 } as Trigger),
-  ret: LAYOUT ? { x: EP.gatePositionThree![0], z: 30.6, facing: Math.PI } : { ...xyz(EP.returnPositionThree), facing: EP.returnFacingY ?? Math.PI },
+  // 新版：回來時站在城門北側 5.6 m（舊值 z = 30.6 = 城門 36.2 − 5.6；跟著城門走，不另外拉伸）
+  ret: LAYOUT ? { x: EP.gatePositionThree![0], z: EP.gatePositionThree![2] - 5.6, facing: Math.PI } : { ...xyz(EP.returnPositionThree), facing: EP.returnFacingY ?? Math.PI },
   enabled: portalOk,
 }
 

@@ -619,9 +619,11 @@ r = await ev(() => {
   }
   return { c12: at(true, 12), c32: at(true, 32), c52: at(true, 52), w12: at(false, 12), w32: at(false, 32) }
 })
+// 世界擴張 Task 5：野外怪物也改用同一條直線曲線（enemyStats），所以野外 32 級／12 級的比例和城堡一樣（以前這裡斷言野外仍是複利、> 20 倍）
+// 世界擴張 Task 9：野外的生命斜率改成每級 +3.5%（練等節奏，見 data/enemies.ts 的 ENEMY_GROWTH），20 級差約 1.7 倍血；城堡維持 +7.8%（2.56 倍）；攻擊兩邊都是 2.24 倍
 check(
-  '城堡 Boss 高等級是直線成長（20 級差約 2.6 倍血、2.2 倍攻擊），野外的成長方式沒有變',
-  Math.abs(r.c32.hp / r.c12.hp - 2.56) < 0.03 && Math.abs(r.c32.atk / r.c12.atk - 2.24) < 0.04 && r.c52.hp / r.c12.hp < 4.3 && r.w32.hp / r.w12.hp > 20,
+  '高等級是直線成長：城堡 20 級差約 2.6 倍血、2.2 倍攻擊（CASTLE_GROWTH）；野外同樣 2.2 倍攻擊、血量斜率較低約 1.7 倍（ENEMY_GROWTH）',
+  Math.abs(r.c32.hp / r.c12.hp - 2.56) < 0.03 && Math.abs(r.c32.atk / r.c12.atk - 2.24) < 0.04 && r.c52.hp / r.c12.hp < 4.3 && Math.abs(r.w32.hp / r.w12.hp - 1.7) < 0.03 && Math.abs(r.w32.atk / r.w12.atk - 2.24) < 0.04,
   r,
 )
 

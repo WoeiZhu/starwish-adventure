@@ -8,6 +8,7 @@ import { CASTLE_GRID } from '../data/castle'
 import { TOWN_GRID } from '../data/town'
 import { BOUNDS, DYNAMIC, type Vec2 } from '../data/world'
 import { REGIONS, REGION_IDS, regionAt, type RegionId } from '../data/regions'
+import { clampToWalk, inWalk } from '../data/regionShapes'
 import { blockedAt } from '../world/colliderIndex'
 import { inCastle, inOverworld } from '../world/maps'
 
@@ -16,8 +17,11 @@ const CLEARANCE = 0.44 // 略大於角色半徑，避免貼牆卡住
 const MARGIN = 2 // 區域網格向外多留的邊（出口點才會同時落在兩邊的網格裡）
 
 const inBounds = (x: number, z: number) => x >= BOUNDS.minX && x <= BOUNDS.maxX && z >= BOUNDS.minZ && z <= BOUNDS.maxZ
-/** 主線世界的座標是否不能走（直接查碰撞索引，不需要網格；不管目前在哪張地圖） */
-const worldBlocked = (x: number, z: number) => !inBounds(x, z) || blockedAt(x, z, CLEARANCE)
+/**
+ * 主線世界的座標是否不能走（直接查碰撞索引，不需要網格；不管目前在哪張地圖）。
+ * 世界不是長方形：外框內、但不在任何區域多邊形裡（山、海）的地方也不能走。
+ */
+const worldBlocked = (x: number, z: number) => !inBounds(x, z) || !inWalk(x, z) || blockedAt(x, z, CLEARANCE)
 /** 目前地圖上的座標是否不能走（主線世界查碰撞索引；城鎮查網格） */
 export const isBlockedAt = (x: number, z: number) => (inOverworld() ? worldBlocked(x, z) : gridBlocked(mapGrid(), x, z))
 
@@ -221,7 +225,11 @@ const touch = (p: RegionId, q: RegionId) => {
   return a.minX <= b.maxX + 1 && b.minX <= a.maxX + 1 && a.minZ <= b.maxZ + 1 && b.minZ <= a.maxZ + 1
 }
 
-/** 找出兩個區域交界上可以通過的地方（每段最長 6 公尺取一個點） */
+/**
+ * 找出兩個區域交界上可以通過的地方（每段最長 6 公尺取一個點）。
+ * 只掃兩區外框重疊的那一條（交界一定在裡面）；可走的格子一定在某個區域多邊形裡（worldBlocked 查 inWalk），
+ * 所以出口只會落在兩個多邊形真正共用的邊上（例如緩衝帶兩端 6 m 寬的窄口），不會落在外框相鄰、中間隔著山的地方。
+ */
 function findPortals(a: RegionId, b: RegionId): Portal[] {
   const A = REGIONS[a].box
   const B = REGIONS[b].box
@@ -427,6 +435,8 @@ export function nearestWalkable(p: Vec2): Vec2 {
 
 /** 主線世界上最近的可走位置（讀檔時位置剛好落在新地形裡會用到；不管目前在哪張地圖） */
 export function nearestWalkableOverworld(p: Vec2): Vec2 {
+  // 先拉回可走範圍（世界外的點，例如山裡、海上），再找附近沒有障礙的格子
+  p = clampToWalk(p.x, p.z)
   if (!worldBlocked(p.x, p.z)) return { x: p.x, z: p.z }
   const g = regionGrid(regionAt(p.x, p.z))
   const i = nearestFree(g, cx(g, p.x), cz(g, p.z))

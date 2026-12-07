@@ -39,9 +39,10 @@ async function newGame() {
   await ready()
   await ev(() => {
     const sw = window.__sw
-    sw.runtime.path = sw.nav.findPath(sw.runtime.player, { x: 6, z: 27 })
+    // 草原空地（舊座標 (6, 27)，用 sw.layout.stretch 換成世界座標）；世界拉開後要走的路變長，逾時放寬
+    sw.runtime.path = sw.nav.findPath(sw.runtime.player, sw.layout.stretch({ x: 6, z: 27 }))
   })
-  await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 40000 })
+  await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 90000 })
 }
 
 /** 在主角前方放一隻不會動、不還手、血很多的假怪，主角鎖定它；隊友站在主角旁 */
@@ -141,8 +142,9 @@ check('回到怪物旁站定後：隊友恢復出手', back.dmg > 0 && back.leav
 // ───────── 四、往怪物方向跑（追擊）：不算離開 ─────────
 // 固定起點：前一項結束時主角可能已經自動跑到怪物旁邊，離地圖邊界不到 6 m，會一下就跑完
 await ev(() => {
-  window.__sw.runtime.player.x = 6
-  window.__sw.runtime.player.z = 20
+  const q = window.__sw.layout.stretch({ x: 6, z: 20 }) // 舊座標 (6, 20)
+  window.__sw.runtime.player.x = q.x
+  window.__sw.runtime.player.z = q.z
 })
 await page.waitForTimeout(200)
 wid = await setup()

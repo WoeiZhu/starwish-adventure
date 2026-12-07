@@ -38,7 +38,6 @@ for (const v of VIEWS) {
     const sw = window.__sw
     sw.useGame.getState().setProfile({ classId: 'knight', name: '測試' })
     sw.useGame.getState().startGame()
-    sw.progress.story.step = 'c2_hunt'
     sw.useGame.setState({ dialog: null })
   })
   await page.waitForFunction(() => !window.__sw.mapState.loading && !window.__sw.stream.isPriming(), null, { timeout: 60000 })
@@ -48,6 +47,18 @@ for (const v of VIEWS) {
     // 站到石碑旁，讓互動按鈕（例如「調查「月光石碑」」）出現
     const it = sw.story.interactables?.().find((i) => i.name === '月光石碑')
     if (it) (sw.runtime.player.x = it.x), (sw.runtime.player.z = it.z + 1.6)
+  })
+  // 石碑離出生點很遠，傳送過去之後要等它所在的區塊載入完：互動物件只有所在區塊載入了才會放進清單，
+  // 沒等的話互動按鈕有時來不及出現（世界拉開之後常發生，不是版面的問題）。
+  // 任務步驟等載完才設：任務卡在任務更新時展開、幾秒後收起，先設的話等待期間就收起來了
+  await page.waitForFunction(() => {
+    const sw = window.__sw
+    const it = sw.story.interactables?.().find((i) => i.name === '月光石碑')
+    return !it || sw.stream.isLoaded(it.x, it.z)
+  }, null, { timeout: 30000 })
+  await ev(() => {
+    const sw = window.__sw
+    sw.progress.story.step = 'c2_hunt'
     // 放一則長訊息，確認訊息列不橫跨畫面
     sw.cstate.addFeed('新夥伴出現：莉拉——山谷中央的蘑菇群附近有人呼救，跟著綠色箭頭走', '#7dffb0')
   })

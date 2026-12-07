@@ -28,6 +28,7 @@ const wait = (ms) => page.waitForTimeout(ms)
 const ready = () => page.waitForFunction(() => !window.__sw.mapState.loading && !window.__sw.stream.isPriming(), null, { timeout: 60000 })
 const shot = (n) => page.screenshot({ path: OUT + n + '.png' })
 
+/** 新遊戲並把主角放到 (x, z)。x, z 是舊座標（拉伸前），放置時用 sw.layout.stretch 換成世界座標；預設 (0, 22) 是草原的空地 */
 async function newGame(step = 'c2_hunt', x = 0, z = 22) {
   await ev(
     ([step, x, z]) => {
@@ -46,8 +47,9 @@ async function newGame(step = 'c2_hunt', x = 0, z = 22) {
   )
   await ready()
   await ev(
-    ([x, z]) => {
+    ([ox, oz]) => {
       const sw = window.__sw
+      const { x, z } = sw.layout.stretch({ x: ox, z: oz })
       sw.runtime.player.x = x
       sw.runtime.player.z = z
       let i = 0
@@ -64,9 +66,9 @@ const hero = () => ev(() => { const h = window.__sw.combat.units[0]; return { x:
 
 // ───────────── 一、莉拉事件 ─────────────
 await newGame('c2_hunt', 6, -44)
-const ev1 = await ev(() => {
+const ev1 = await ev(async () => {
   const sw = window.__sw
-  const at = { x: 6, z: -51 }
+  const at = (await import('/src/data/world.ts')).VALLEY_SPOTS.herb
   // 在她身邊放兩隻野怪（模擬原本的蘑菇群），事件開始後應該被清掉
   for (let i = 0; i < 2; i++) sw.cstate.spawnEnemy({ name: '野蘑菇', color: '#fff', species: 'mushroom', x: at.x + 2 + i, z: at.z + 1, level: 8 })
   const it = sw.story.interactables().find((i) => i.kind === 'companion' && i.classId === 'apothecary')
@@ -170,15 +172,23 @@ async function dieAt(step, x, z) {
   await wait(3800)
   return ev(() => ({ x: window.__sw.runtime.player.x, z: window.__sw.runtime.player.z, alive: window.__sw.combat.units[0].alive }))
 }
+// 營火與出生點用資料座標（terrain.ts 的 CAMPFIRES、world.ts 的 SPAWN），復活點在營火南邊 1.6 m
+const { fires, spawn } = await ev(async () => {
+  const { CAMPFIRES } = await import('/src/data/terrain.ts')
+  const { SPAWN } = await import('/src/data/world.ts')
+  return { fires: Object.fromEntries(CAMPFIRES.map((c) => [c.id, { x: c.x, z: c.z }])), spawn: SPAWN }
+})
+const nearFire = (r, f) => r.alive && Math.hypot(r.x - f.x, r.z - (f.z + 1.6)) < 2
 let r = await dieAt('c2_hunt', 0, -50)
-check('月光山谷倒下 → 在山谷營火醒來', r.alive && Math.hypot(r.x + 1.5, r.z + 46.5 - 1.6) < 2, JSON.stringify(r))
+check('月光山谷倒下 → 在山谷營火醒來', nearFire(r, fires.valley), JSON.stringify(r))
 await shot('1_valley_campfire')
 r = await dieAt('boss', 27, -19)
-check('石環倒下 → 在石環營火醒來', r.alive && Math.hypot(r.x - 18.5, r.z + 7.5 - 1.6) < 2, JSON.stringify(r))
-r = await dieAt('hunt', -5, 20)
-check('草原倒下（離村子近）→ 回星光村', r.alive && Math.hypot(r.x, r.z - 6) < 2, JSON.stringify(r))
+check('石環倒下 → 在石環營火醒來', nearFire(r, fires.ruins), JSON.stringify(r))
+// 舊座標 (-5, 20) 拉開後離森林營火比出生點近，改放在出生點旁（舊座標 (-5, 10)，離出生點約 6 m）
+r = await dieAt('hunt', -5, 10)
+check('草原倒下（離村子近）→ 回星光村', r.alive && Math.hypot(r.x - spawn.x, r.z - spawn.z) < 2, JSON.stringify(r))
 r = await dieAt('hunt', 0, -50)
-check('第二章還沒解鎖的山谷營火不會被選中（改在石環營火）', r.alive && r.z > -20, JSON.stringify(r))
+check('第二章還沒解鎖的山谷營火不會被選中（改在石環營火）', nearFire(r, fires.ruins), JSON.stringify(r))
 
 // ───────────── 六、Boss 戰自動鎖定 Boss ─────────────
 await newGame('boss', 20, -8)
@@ -212,7 +222,8 @@ const altar = await ev(() => {
   sw.cstate.recruitAlly && 0
   sw.progress.story.step = 'boss'
   sw.progress.potions = 1
-  sw.runtime.player.x = 27; sw.runtime.player.z = -19
+  const q = sw.layout.stretch({ x: 27, z: -19 }) // 石環（舊座標）
+  sw.runtime.player.x = q.x; sw.runtime.player.z = q.z
   sw.story.interactWith('altar')
   return sw.useGame.getState().dialog?.lines ?? null
 })
@@ -248,7 +259,7 @@ check('出生點的區域名稱是星光村', region === 'village', region)
 
 // ───────────── 八、森林營火、Boss 血量存檔 ─────────────
 r = await dieAt('recruit', -27, 6)
-check('迷霧森林倒下 → 在森林營火醒來', r.alive && Math.hypot(r.x + 19, r.z - 9 - 1.6) < 2, JSON.stringify(r))
+check('迷霧森林倒下 → 在森林營火醒來', nearFire(r, fires.forest), JSON.stringify(r))
 
 await newGame('boss', 25, -12)
 await ev(() => {
@@ -279,8 +290,9 @@ const hp2 = await ev(() => {
   const sw = window.__sw
   for (const u of sw.combat.units) if (u.team === 'enemy') (u.alive = false), (u.deadTime = -1e6)
   for (const c of ['archer', 'mage', 'cleric', 'assassin']) if (!sw.progress.recruited.includes(c)) sw.cstate.recruitAlly(c)
-  sw.runtime.player.x = 25
-  sw.runtime.player.z = -12
+  const q = sw.layout.stretch({ x: 25, z: -12 }) // 石環旁（舊座標）
+  sw.runtime.player.x = q.x
+  sw.runtime.player.z = q.z
   sw.story.interactWith('altar')
   const g = sw.useGame
   const d = g.getState().dialog
@@ -359,6 +371,7 @@ check('Tab 換目標後，主角自動跑過去攻擊（不用手動走）', cha
 
 // ───────────── 十、第二章新夥伴的提示 ─────────────
 await newGame('c2_scout', 0, 6)
+const valley = await ev(async () => (await import('/src/data/world.ts')).VALLEY_SPOTS)
 const side0 = await ev(() => window.__sw.story.sideTarget())
 check('第二章石碑之前：還沒有新夥伴箭頭', side0 === null, JSON.stringify(side0))
 const unlock = await ev(async () => {
@@ -374,10 +387,11 @@ const unlock = await ev(async () => {
   return { hint: lines.some((l) => l.includes('綠色箭頭')), step: sw.progress.story.step, toast: g.getState().toast?.text ?? null, side: sw.story.sideTarget() }
 })
 check('調查石碑：對話提到新夥伴與綠色箭頭', unlock.hint, JSON.stringify(unlock))
-check('調查石碑後：跳出新夥伴出現的提示、副箭頭指向藥師', unlock.step === 'c2_hunt' && !!unlock.toast && unlock.toast.includes('新夥伴') && unlock.side?.name && Math.abs(unlock.side.x - 6) < 0.1, JSON.stringify(unlock))
+check('調查石碑後：跳出新夥伴出現的提示、副箭頭指向藥師', unlock.step === 'c2_hunt' && !!unlock.toast && unlock.toast.includes('新夥伴') && unlock.side?.name && Math.abs(unlock.side.x - valley.herb.x) < 0.1 && Math.abs(unlock.side.z - valley.herb.z) < 0.1, JSON.stringify(unlock))
 const arrow = await ev(async () => {
-  window.__sw.runtime.player.x = 0
-  window.__sw.runtime.player.z = 6
+  const { SPAWN } = await import('/src/data/world.ts')
+  window.__sw.runtime.player.x = SPAWN.x
+  window.__sw.runtime.player.z = SPAWN.z
   await new Promise((r) => setTimeout(r, 400))
   const el = document.querySelector('.quest-arrow.side')
   return el ? { hidden: el.hidden, text: el.textContent } : null
@@ -385,7 +399,7 @@ const arrow = await ev(async () => {
 check('HUD 顯示綠色的新夥伴箭頭（含名字與距離）', !!arrow && arrow.hidden === false && /\d+ m/.test(arrow.text), JSON.stringify(arrow))
 await ev(() => window.__sw.cstate.recruitAlly('apothecary'))
 const side2 = await ev(() => { window.__sw.progress.story.step = 'c2_crystal'; return window.__sw.story.sideTarget() })
-check('藥師加入後，箭頭改指向暗殺者（山谷西側）', !!side2 && Math.abs(side2.x + 17) < 0.1, JSON.stringify(side2))
+check('藥師加入後，箭頭改指向暗殺者（山谷西側）', !!side2 && Math.abs(side2.x - valley.shadow.x) < 0.1 && Math.abs(side2.z - valley.shadow.z) < 0.1, JSON.stringify(side2))
 await shot('2_new_mate_arrow')
 
 check('主控台沒有錯誤', errs.length === 0, errs.slice(0, 3).join(' | '))

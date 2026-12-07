@@ -3,6 +3,7 @@ import type { BuffStat, ClassId, ZoneStyle } from '../../data/classes'
 import type { Species } from '../../data/enemies'
 import type { GearFx } from '../../data/castleGear'
 import type { Item } from '../../data/items'
+import type { RegionId } from '../../data/regions'
 import type { Vec2 } from '../../data/world'
 import type { SkillMods } from '../progress'
 
@@ -26,7 +27,7 @@ export interface Unit {
   classId?: ClassId
   color: string
   level: number
-  /** 怪物的基礎等級（實際等級會隨主角成長提高） */
+  /** 怪物的基礎等級（營地等級，體型跟著它；野怪與區域首領的實際等級固定，不隨主角成長） */
   baseLevel: number
   /** 怪物階級：精英與 Boss 有較高能力值與範圍重擊 */
   tier: EnemyTier
@@ -82,6 +83,8 @@ export interface Unit {
   radius: number
   homeX: number
   homeZ: number
+  /** 野怪與區域首領出生時所在的區域：追擊時目標跑出這個區域就放棄回家；隊伍、事件怪、古堡怪為 null */
+  homeRegion: RegionId | null
 
   hp: number
   maxHp: number

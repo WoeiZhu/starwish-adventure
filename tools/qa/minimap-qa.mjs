@@ -46,17 +46,21 @@ async function newGame(p = page, cls = 'knight', killEnemies = false) {
   )
   await ready(p)
 }
-/** 把主角放到某處（直接改 runtime，並讓隊友一起） */
-const place = (x, z, yaw = 0) =>
+/**
+ * 把主角放到某處（直接改 runtime，並讓隊友一起）。
+ * x, z 預設是舊座標（拉伸前），內部用 sw.layout.stretch 換成世界座標；world = true 表示已經是世界座標（例如取自 CAMPS）
+ */
+const place = (ox, oz, yaw = 0, world = false) =>
   ev(
-    ([x, z, yaw]) => {
+    ([ox, oz, yaw, world]) => {
       const sw = window.__sw
+      const { x, z } = world ? { x: ox, z: oz } : sw.layout.stretch({ x: ox, z: oz })
       sw.runtime.player.x = x
       sw.runtime.player.z = z
       sw.runtime.cam.yaw = yaw
       for (const u of sw.combat.units) if (u.team === 'party') (u.x = x), (u.z = z + 1)
     },
-    [x, z, yaw],
+    [ox, oz, yaw, world],
   )
 /** 取小地圖畫布的像素統計：各象限的藍色（河）、金色（任務）、紅色（怪物）像素數 */
 const pixels = () =>
@@ -177,16 +181,51 @@ const q1 = await ev(() => {
 check('任務距離只在任務箭頭顯示（小地圖不重複）', q1.arrow === q1.d + ' m' && !q1.pill, JSON.stringify(q1))
 const p1 = await pixels()
 check('目標在範圍內：小地圖有金色任務星星', p1.gold > 12, `金色像素 ${p1.gold}`)
-// 目標遠在範圍外：貼在邊緣的指針
+// 目標遠在範圍外：貼在邊緣的指針（站到森林邊，石碑在斜前方）
+await place(-30, 0, 0)
 await ev(() => (window.__sw.progress.story.step = 'c2_scout'))
 await wait(400)
 const p2 = await pixels()
 check('目標太遠：邊緣出現金色指針', p2.gold > 10, `金色像素 ${p2.gold}`)
 await shot('4_quest_edge_pointer')
+// 目標剛好在正北：指針和正北標記「N」落在同一個位置，以前會整個被 N 蓋住；現在指針縮到 N 的內側。
+// 不管鏡頭轉到哪（N 與指針一起轉），兩者都在同一個方向，所以站在石碑正南方 45 m 就是這個情況
+const qn = await ev(() => window.__sw.story.questTarget())
+await place(qn.x, qn.z + 45, 0, true)
+await wait(400)
+await shot('4b_quest_edge_pointer_north')
+// 離屏畫一張大的（244 px）數金色像素：指針沒被蓋住就有幾十個、重心在圓框內側（離圓心 0.5～0.85 個半徑，N 標記在最外圈）；被蓋住只剩幾個
+for (const yaw of [0, Math.PI / 2, Math.PI]) {
+  const north = await ev((yaw) => {
+    const sw = window.__sw
+    const keep = sw.runtime.cam.yaw
+    sw.runtime.cam.yaw = yaw
+    const w = 244
+    const cv = document.createElement('canvas')
+    cv.width = cv.height = w
+    const g = cv.getContext('2d')
+    sw.mapDraw.drawMini(g, w, 0)
+    sw.runtime.cam.yaw = keep
+    const d = g.getImageData(0, 0, w, w).data
+    let sx = 0
+    let sy = 0
+    let n = 0
+    for (let y = 0; y < w; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4
+        // 只數外圈（離圓心 0.5～0.97 個半徑）：圓框中間可能有別的金色東西（寶箱）
+        const rr = Math.hypot(x - w / 2, y - w / 2) / (w / 2)
+        if (rr > 0.5 && rr < 0.97 && d[i] > 235 && d[i + 1] > 190 && d[i + 1] < 235 && d[i + 2] < 110) (sx += x), (sy += y), n++
+      }
+    return { n, r: n ? +(Math.hypot(sx / n - w / 2, sy / n - w / 2) / (w / 2)).toFixed(2) : null }
+  }, yaw)
+  check(`目標在正北、鏡頭 yaw ${yaw.toFixed(2)}：指針不被「N」蓋住（外圈金色像素 > 15），停在 N 的內側`, north.n > 15 && north.r !== null && north.r > 0.6 && north.r < 0.9, JSON.stringify(north))
+}
 
 // ───────────── 四、怪物紅點 ─────────────
 await newGame(page, 'knight', false)
-await place(-9, 14, 0) // 草原營地 m1（-9, 21）南側 7 公尺
+const camp1 = await ev(async () => (await import('/src/data/world.ts')).CAMPS.find((c) => c.id === 'm1'))
+await place(camp1.x, camp1.z - 7, 0, true) // 草原營地 m1 旁 7 公尺（資料座標）
 await wait(500)
 const p3 = await pixels()
 check('附近有怪物：小地圖出現紅點', p3.red > 10, `紅色像素 ${p3.red}`)
@@ -207,14 +246,18 @@ const layout = await ev(() => {
   const side = document.querySelector('.map-side').getBoundingClientRect()
   return { wrap: [w.width, w.height], canvas: [c.width, c.height], ratio: c.width / c.height, side: [side.x, side.width], vw: innerWidth, vh: innerHeight, inside: c.left >= w.left - 1 && c.right <= w.right + 1 && c.top >= w.top - 1 && c.bottom <= w.bottom + 1 }
 })
-check('大地圖：畫布保持地圖比例（84:120）並放在容器內', Math.abs(layout.ratio - 84 / 120) < 0.02 && layout.inside, JSON.stringify(layout))
-// 主角位置：畫布上對應 (-15, -32) 的地方要有白色箭頭
+// 大地圖的畫布鋪滿容器（縮放、拖曳都在畫布裡），預設縮放到放得下整個世界
+check('大地圖：畫布鋪滿容器、預設放得下整個世界', layout.inside && layout.canvas[0] >= layout.wrap[0] - 8 && layout.canvas[1] >= layout.wrap[1] - 8, JSON.stringify(layout))
+// 主角位置：畫布上對應主角世界座標（舊座標 (-15, -32) 換算後）的地方要有白色箭頭
 const hero = await ev(() => {
+  const sw = window.__sw
   const cv = document.querySelector('.map-wrap canvas')
   const g = cv.getContext('2d')
-  const px = Math.round(((-15 - -42) / 84) * cv.width)
-  const py = Math.round(((-32 - -77) / 120) * cv.height)
-  const R = Math.round(cv.width * 0.04)
+  const p = sw.runtime.player
+  const [x, y] = sw.mapDraw.project(sw.mapDraw.getFullView(), p.x, p.z)
+  const px = Math.round(x)
+  const py = Math.round(y)
+  const R = Math.round(cv.width * 0.02)
   const d = g.getImageData(px - R, py - R, R * 2, R * 2).data
   let white = 0
   for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) white++
@@ -278,8 +321,9 @@ check('城鎮裡按 M：不開地圖，顯示提示', tm.menu === null && tm.toa
   await newGame(p2, 'mage', true)
   await p2.evaluate(() => {
     const sw = window.__sw
-    sw.runtime.player.x = -15
-    sw.runtime.player.z = -32
+    const q = sw.layout.stretch({ x: -15, z: -32 })
+    sw.runtime.player.x = q.x
+    sw.runtime.player.z = q.z
     sw.progress.story.step = 'c2_scout'
   })
   await p2.waitForTimeout(700)
@@ -331,12 +375,16 @@ const perf = await ev(() => {
   const t0 = performance.now()
   for (let i = 0; i < 100; i++) m.drawMini(g, 256, i / 30)
   const mini = (performance.now() - t0) / 100
+  // 大地圖畫布大小 = 底圖大小（MAP 公尺數 × 每公尺像素）；PPM 沒有匯出，從底圖畫布反推
+  const ppm = m.baseMap().width / m.MAP.w
+  const bw = Math.round(m.MAP.w * ppm)
+  const bh = Math.round(m.MAP.h * ppm)
   const big = document.createElement('canvas')
-  big.width = 504
-  big.height = 720
+  big.width = bw
+  big.height = bh
   const g2 = big.getContext('2d')
   const t1 = performance.now()
-  for (let i = 0; i < 20; i++) m.drawFull(g2, 504, 720, i / 10)
+  for (let i = 0; i < 20; i++) m.drawFull(g2, bw, bh, i / 10)
   return { mini: +mini.toFixed(2), full: +((performance.now() - t1) / 20).toFixed(2) }
 })
 check('小地圖每次繪製 < 3 ms（256 px）', perf.mini < 3, JSON.stringify(perf))

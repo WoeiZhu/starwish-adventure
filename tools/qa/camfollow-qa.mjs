@@ -42,11 +42,12 @@ await wait(2500) // 等進場鏡頭穩定
 const reset = async () => {
   await ev(() => {
     const sw = window.__sw
-    sw.runtime.player.x = 0
-    sw.runtime.player.z = 22
+    const q = sw.layout.stretch({ x: 0, z: 22 }) // 舊座標 (0, 22)：草原的開闊處，換成世界座標
+    sw.runtime.player.x = q.x
+    sw.runtime.player.z = q.z
     sw.runtime.player.facing = Math.PI // 面向鏡頭正前方（yaw 0 時的「往前」）
     sw.cam.yaw = sw.cam.yawT = 0
-    for (const u of sw.combat.units) if (u.kind === 'ally') (u.x = 0), (u.z = 24)
+    for (const u of sw.combat.units) if (u.kind === 'ally') (u.x = q.x), (u.z = q.z + 2)
   })
   await wait(400)
 }

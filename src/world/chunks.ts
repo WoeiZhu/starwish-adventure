@@ -1,18 +1,29 @@
-// 區塊：把世界切成固定大小的方格，每格記錄落在裡面的裝飾（樹、草、花、石頭…）。
-// 資料常駐在記憶體（很小），畫面上的網格才依距離載入／卸載。
+// 區塊：把世界切成固定大小的方格，每格有落在裡面的裝飾（樹、草、花、石頭…）與碰撞體。
+// 裝飾由 flora.ts 依區塊座標逐區塊生成（不依載入順序、不在啟動時撒整張地圖），生成結果快取在這裡；
+// 畫面上的網格才依距離載入／卸載。
 // 程序生成的支線區塊之後從 GENERATORS 接進來：內容只由「世界種子＋區塊座標＋生成器版本」決定，
 // 不受載入順序影響；玩家進度（寶箱、解鎖）另外存在 progress，不放在區塊裡。
-import { BORDER_TREES, CRYSTALS, FERNS, FLOWERS, GRASS, ROCKS, SHROOMS, TREES, type Tuft, type Vec2 } from '../data/world'
-import { CLIFFS, RIDGE_ROCKS, type Boulder } from '../data/terrain'
-import { GENERATOR_VERSION, STREAM, WORLD_SEED } from './config'
+import type { Collider, TreeDef, Tuft, Vec2 } from '../data/world'
+import { WORLD_BOX } from '../data/regionShapes'
+import { RIDGE_ROCKS, type Boulder } from '../data/terrain'
+import { STREAM, chunkSeed } from './config'
+import { generateFlora } from './flora'
+
+export { chunkSeed }
 
 export const CS = STREAM.chunkSize
 export const chunkKey = (cx: number, cz: number) => `${cx},${cz}`
 export const chunkOf = (x: number, z: number) => ({ cx: Math.floor(x / CS), cz: Math.floor(z / CS) })
 export const chunkCenter = (cx: number, cz: number): Vec2 => ({ x: (cx + 0.5) * CS, z: (cz + 0.5) * CS })
 
-/** 區塊的範圍：有裝飾或地面細節的地方（再往外只有低解析度遠景地面） */
-export const CHUNK_RANGE = { minCx: -5, maxCx: 4, minCz: -7, maxCz: 4 }
+/** 區塊的範圍：可行走範圍外擴 32 m（邊界森林與山壁在 25 m 內；再往外只有低解析度遠景地面） */
+const RANGE_PAD = 32
+export const CHUNK_RANGE = {
+  minCx: Math.floor((WORLD_BOX.minX - RANGE_PAD) / CS),
+  maxCx: Math.floor((WORLD_BOX.maxX + RANGE_PAD) / CS),
+  minCz: Math.floor((WORLD_BOX.minZ - RANGE_PAD) / CS),
+  maxCz: Math.floor((WORLD_BOX.maxZ + RANGE_PAD) / CS),
+}
 export const chunkExists = (cx: number, cz: number) =>
   cx >= CHUNK_RANGE.minCx && cx <= CHUNK_RANGE.maxCx && cz >= CHUNK_RANGE.minCz && cz <= CHUNK_RANGE.maxCz
 
@@ -20,8 +31,7 @@ export interface ChunkContent {
   key: string
   cx: number
   cz: number
-  /** TREES 陣列中的索引（樹要個別淡出，所以記索引） */
-  trees: number[]
+  trees: TreeDef[]
   grass: Tuft[]
   flowers: Tuft[]
   rocks: Tuft[]
@@ -41,50 +51,42 @@ export interface ChunkGenerator {
 }
 export const GENERATORS: ChunkGenerator[] = []
 
-/** 區塊種子：只由世界種子、區塊座標、生成器版本決定（雜湊，與載入順序無關） */
-export function chunkSeed(cx: number, cz: number, version = GENERATOR_VERSION, world = WORLD_SEED) {
-  let h = Math.imul(world ^ 0x9e3779b9, 0x85ebca6b)
-  h = Math.imul(h ^ (cx * 0x27d4eb2d), 0xc2b2ae35)
-  h = Math.imul(h ^ (cz * 0x165667b1), 0x27d4eb2d)
-  h = Math.imul(h ^ version, 0x85ebca6b)
-  return (h ^ (h >>> 16)) >>> 0
+// ── 設計好的山脊岩石分到各區塊（啟動時做一次，只有幾十顆） ──
+const ridge = new Map<string, Boulder[]>()
+for (const b of RIDGE_ROCKS) {
+  const { cx, cz } = chunkOf(b.x, b.z)
+  const k = chunkKey(cx, cz)
+  const list = ridge.get(k)
+  if (list) list.push(b)
+  else ridge.set(k, [b])
 }
 
-// ── 把設計好的裝飾分到各區塊（啟動時做一次） ──
+/** 區塊內容：生成的裝飾＋設計好的山脊岩石＋程序生成的部分（結果快取，同一區塊永遠相同） */
 const contents = new Map<string, ChunkContent>()
-function bucket(cx: number, cz: number) {
+export function chunkContent(cx: number, cz: number): ChunkContent {
   const k = chunkKey(cx, cz)
   let c = contents.get(k)
   if (!c) {
-    c = { key: k, cx, cz, trees: [], grass: [], flowers: [], rocks: [], ferns: [], borderTrees: [], crystals: [], shrooms: [], boulders: [], cliffs: [] }
+    c = { key: k, cx, cz, ...generateFlora(cx, cz), boulders: [...(ridge.get(k) ?? [])] }
+    for (const g of GENERATORS) {
+      const extra = g.generate(chunkSeed(cx, cz, g.version), cx, cz)
+      for (const [key, v] of Object.entries(extra)) (c as unknown as Record<string, unknown[]>)[key].push(...(v as unknown[]))
+    }
     contents.set(k, c)
   }
   return c
 }
-const at = (p: Vec2) => {
-  const { cx, cz } = chunkOf(p.x, p.z)
-  return bucket(cx, cz)
-}
-TREES.forEach((t, i) => at(t).trees.push(i))
-for (const g of GRASS) at(g).grass.push(g)
-for (const f of FLOWERS) at(f).flowers.push(f)
-ROCKS.forEach((r, i) => at(r).rocks.push({ ...r, color: i % 2 ? '#b7bcc4' : '#a3a9b3' }))
-for (const f of FERNS) at(f).ferns.push(f)
-for (const b of BORDER_TREES) at(b).borderTrees.push(b)
-for (const c of CRYSTALS) at(c).crystals.push(c)
-for (const m of SHROOMS) at(m).shrooms.push(m)
-for (const b of RIDGE_ROCKS) at(b).boulders.push(b)
-for (const b of CLIFFS) at(b).cliffs.push(b)
 
-/** 區塊內容：設計好的裝飾＋程序生成的部分（生成結果快取，同一區塊永遠相同） */
-export function chunkContent(cx: number, cz: number): ChunkContent {
-  const c = bucket(cx, cz)
-  if (GENERATORS.length && !(c as { generated?: boolean }).generated) {
-    for (const g of GENERATORS) {
-      const extra = g.generate(chunkSeed(cx, cz, g.version), cx, cz)
-      for (const [k, v] of Object.entries(extra)) (c as unknown as Record<string, unknown[]>)[k].push(...(v as unknown[]))
-    }
-    ;(c as { generated?: boolean }).generated = true
-  }
-  return c
+/**
+ * 區塊內裝飾的碰撞體：樹 r = 0.34·s；石頭 s > 0.45 時 r = 0.75·s；星晶 s > 0.75 時 r = 0.45·s；
+ * 蘑菇 s > 0.9 時 r = 0.25·s。邊界山壁、草、花、蕨類沒有碰撞（山脊岩石的碰撞在 world.ts）。
+ */
+export function chunkColliders(cx: number, cz: number): Collider[] {
+  const c = chunkContent(cx, cz)
+  const out: Collider[] = []
+  for (const t of c.trees) out.push({ kind: 'circle', x: t.x, z: t.z, r: 0.34 * t.s })
+  for (const r of c.rocks) if (r.s > 0.45) out.push({ kind: 'circle', x: r.x, z: r.z, r: 0.75 * r.s })
+  for (const g of c.crystals) if (g.s > 0.75) out.push({ kind: 'circle', x: g.x, z: g.z, r: 0.45 * g.s })
+  for (const m of c.shrooms) if (m.s > 0.9) out.push({ kind: 'circle', x: m.x, z: m.z, r: 0.25 * m.s })
+  return out
 }

@@ -45,8 +45,9 @@ for (const v of VIEWS) {
     await ready()
     await ev(() => {
       const sw = window.__sw
-      sw.runtime.player.x = 0
-      sw.runtime.player.z = 22
+      const q = sw.layout.stretch({ x: 0, z: 22 }) // 舊座標 (0, 22) 換成世界座標
+      sw.runtime.player.x = q.x
+      sw.runtime.player.z = q.z
       for (const u of sw.combat.units) if (u.team === 'enemy') (u.alive = false), (u.deadTime = -1e6)
       sw.combat.units[0].cooldowns[0] = 2
     })

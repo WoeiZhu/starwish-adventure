@@ -14,6 +14,7 @@ import { expToNext, pointsLeft, progress, upgradeCount } from '../game/progress'
 import { runtime } from '../game/runtime'
 import { useGame } from '../game/store'
 import { interactNearest, questInfo, questTarget, sideTarget } from '../game/story'
+import { discoveryText, takeDiscovered } from '../game/waypoints'
 import { canFullscreen, enterAppMode, isFullscreen, isStandalone, isTouch } from '../systems/mobile'
 import { musicEnabled, setMusicEnabled } from '../systems/music'
 import { MiniMap } from './MiniMap'
@@ -163,8 +164,10 @@ export function Hud() {
   useEffect(() => {
     // 新版城鎮進城時有大的城鎮名稱橫幅，不再重複顯示提示
     if (LAYOUT && mapId !== 'overworld') return
+    // 第一次走進新區域（game/waypoints.ts 的 visitRegion 記下的）：多說一聲，並帶上怪物的等級範圍（傳送石已解鎖就寫在同一句）
+    if (mapId === 'overworld' && takeDiscovered(region)) return showToast(discoveryText(region))
     showToast(`— ${place} —`)
-  }, [place, showToast, mapId])
+  }, [place, region, showToast, mapId])
 
   const pick = (fn: () => void) => () => {
     setMenuOpen(false)

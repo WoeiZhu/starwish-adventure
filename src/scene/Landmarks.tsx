@@ -1,5 +1,5 @@
 // 第一階段的地標：三座橋（含可放下的吊橋）、北方隘口的石拱門、
-// 草原風車、森林巨木、石環斷牆、村子路燈、封閉的區域入口（河流、山脊、山壁在 Chunks.tsx）。
+// 草原風車、森林巨木、石環斷牆、村子路燈、營火、傳送石、區域入口與關卡（河流、山脊、山壁在 Chunks.tsx）。
 // 幾何體與材質都在模組層共用，卸載時不會被丟棄（第二階段分區塊載入時可直接重用）。
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
@@ -15,14 +15,19 @@ import {
   CAMPFIRES,
   ELDER_TREE,
   ENTRANCES,
+  FRONTIER_GATES,
   LAMPS,
   PASS_ARCH,
   RUIN_PIECES,
   WINDMILL,
   type BridgeDef,
+  type CampfireDef,
+  type FrontierGateDef,
   type GateDef,
   type RuinPiece as RuinPieceDef,
 } from '../data/terrain'
+import { WAYPOINTS } from '../data/waypoints'
+import { frontierOpen, refreshFrontier } from '../game/frontier'
 import { progress, storyReached } from '../game/progress'
 import { runtime } from '../game/runtime'
 import { InChunk } from './Chunks'
@@ -49,7 +54,12 @@ const M = {
   lamp: mat('#ffe6a8', { emissive: '#ffcf6a', emissiveIntensity: 0.9 }),
   iron: mat('#5d5a63'),
   sign: mat('#d9a066'),
+  runeOff: mat('#7d8fa8', { flatShading: true }),
+  runeOn: mat('#9ff0ff', { emissive: '#3fd0ff', emissiveIntensity: 1.1, flatShading: true }),
 }
+const OCTA = new THREE.OctahedronGeometry(1)
+const RING = new THREE.RingGeometry(1.7, 2.05, 36)
+const RUNE_RING = new THREE.MeshBasicMaterial({ color: '#7fe8ff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide })
 
 // ── 橋 ──
 function StoneBridge({ b }: { b: BridgeDef }) {
@@ -255,7 +265,7 @@ function Lamp({ x, z }: { x: number; z: number }) {
 }
 
 /** 營火（復活點）：圍一圈石頭、交叉的木柴、會晃動的火焰 */
-function Campfire({ x, z, unlockedAt }: { x: number; z: number; unlockedAt: 'talk' | 'c2_scout' }) {
+function Campfire({ x, z, unlockedAt }: { x: number; z: number; unlockedAt: CampfireDef['from'] }) {
   const flames = useRef<THREE.Mesh[]>([])
   const root = useRef<THREE.Group>(null!)
   useFrame((s) => {
@@ -287,6 +297,37 @@ function Campfire({ x, z, unlockedAt }: { x: number; z: number; unlockedAt: 'tal
   )
 }
 
+/**
+ * 傳送石（設計 7.1，程式生成）：地上一圈小石頭圍著中間的石柱，柱頂懸著一顆緩緩轉動的晶體。
+ * 還沒解鎖時晶體是灰藍色；解鎖後晶體發亮、地上多一圈光環（每幀看一次 progress.waypoints，讀檔、剛解鎖都會跟上）。
+ */
+function WaypointStone({ id, x, z }: { id: string; x: number; z: number }) {
+  const crystal = useRef<THREE.Mesh>(null!)
+  const ring = useRef<THREE.Mesh>(null!)
+  useFrame((s) => {
+    const on = progress.waypoints.includes(id)
+    const t = s.clock.elapsedTime
+    crystal.current.material = on ? M.runeOn : M.runeOff
+    crystal.current.rotation.y = t * 0.9
+    crystal.current.position.y = 2.2 + Math.sin(t * 1.7) * 0.1
+    ring.current.visible = on
+    ring.current.scale.setScalar(1 + Math.sin(t * 2.2) * 0.04)
+  })
+  return (
+    <group position={[x, 0, z]}>
+      <mesh ref={ring} geometry={RING} material={RUNE_RING} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.07, 0]} />
+      <mesh geometry={CYL8} material={M.stoneDark} position={[0, 0.14, 0]} scale={[1.55, 0.28, 1.55]} castShadow receiveShadow />
+      {Array.from({ length: 6 }, (_, i) => {
+        const a = (i / 6) * Math.PI * 2
+        return <mesh key={i} geometry={BOX} material={M.stone} position={[Math.cos(a) * 1.15, 0.5, Math.sin(a) * 1.15]} rotation={[0, -a, 0.12]} scale={[0.32, 0.8 + (i % 2) * 0.35, 0.22]} castShadow />
+      })}
+      <mesh geometry={BOX} material={M.stone} position={[0, 0.95, 0]} scale={[0.7, 1.35, 0.7]} castShadow />
+      <mesh geometry={BOX} material={M.stoneDark} position={[0, 1.7, 0]} scale={[0.92, 0.16, 0.92]} castShadow />
+      <mesh ref={crystal} geometry={OCTA} material={M.runeOff} position={[0, 2.2, 0]} scale={[0.32, 0.5, 0.32]} />
+    </group>
+  )
+}
+
 /** 封閉的區域入口：石柱、木頭路障與告示牌（之後接上新區域時拆掉） */
 function Entrance({ g }: { g: GateDef }) {
   return (
@@ -301,6 +342,43 @@ function Entrance({ g }: { g: GateDef }) {
       <mesh geometry={BOX} material={M.sign} position={[1.4, 1.6, -0.35]} rotation={[0, Math.PI, 0]} scale={[1.2, 0.5, 0.08]} />
     </group>
   )
+}
+
+/**
+ * 新區域的關卡（設計 5.6）：窄口兩側的石柱與橫樑一直都在；還沒開放時中間架著木頭路障與掛牌，
+ * 開放後路障拆掉（碰撞由 game/frontier.ts 換掉，這裡每幀看一次狀態切換顯示）。旁邊的告示牌是可互動物件（Interactables.tsx）。
+ */
+function FrontierGate({ g }: { g: FrontierGateDef }) {
+  const bar = useRef<THREE.Group>(null!)
+  useFrame(() => {
+    bar.current.visible = !frontierOpen(g.id)
+  })
+  return (
+    <group position={[g.x, 0, g.z]} rotation={[0, g.rot, 0]}>
+      {[-1, 1].map((s) => (
+        <group key={s} position={[s * 3.4, 0, 0]}>
+          <mesh geometry={BOX} material={M.stone} position={[0, 1.7, 0]} scale={[0.8, 3.4, 0.8]} castShadow />
+          <mesh geometry={BOX} material={M.stoneDark} position={[0, 3.5, 0]} scale={[1, 0.3, 1]} />
+        </group>
+      ))}
+      <mesh geometry={BOX} material={M.woodDark} position={[0, 3.3, 0]} scale={[7.6, 0.35, 0.4]} castShadow />
+      <group ref={bar}>
+        {[-0.45, 0.45].map((r) => (
+          <mesh geometry={BOX} key={r} material={M.wood} position={[0, 0.8, 0.1]} rotation={[0, 0, r]} scale={[6.6, 0.24, 0.14]} castShadow />
+        ))}
+        <mesh geometry={BOX} material={M.woodDark} position={[0, 1.4, 0.15]} scale={[6.8, 0.2, 0.14]} />
+        {/* 掛牌（面向舊區域那一側） */}
+        <mesh geometry={BOX} material={M.sign} position={[0, 2.5, -0.25]} scale={[1.6, 0.6, 0.08]} />
+        <mesh geometry={BOX} material={M.rope} position={[0, 2.95, -0.2]} scale={[0.06, 0.3, 0.06]} />
+      </group>
+    </group>
+  )
+}
+
+/** 新區域的關卡跟著劇情與等級開放：每幀確認一次（沒有變化時什麼都不做）；讀檔時隊伍還沒建好也不會漏 */
+function FrontierSync() {
+  useFrame(() => refreshFrontier())
+  return null
 }
 
 /** 星光鎮城門（Meshy 模型），放在南方街道盡頭；門洞下的發光圓就是入口 */
@@ -373,11 +451,22 @@ export function Landmarks() {
           <Campfire x={c.x} z={c.z} unlockedAt={c.from} />
         </InChunk>
       ))}
+      {WAYPOINTS.map((w) => (
+        <InChunk key={w.id} x={w.x} z={w.z}>
+          <WaypointStone id={w.id} x={w.x} z={w.z} />
+        </InChunk>
+      ))}
       {ENTRANCES.map((g) => (
         <InChunk key={g.id} x={g.x} z={g.z}>
           {g.id === TOWN_PORTAL.gateId && TOWN_PORTAL.enabled ? LAYOUT ? null : <TownGate g={g} /> : <Entrance g={g} />}
         </InChunk>
       ))}
+      {FRONTIER_GATES.map((g) => (
+        <InChunk key={g.id} x={g.x} z={g.z}>
+          <FrontierGate g={g} />
+        </InChunk>
+      ))}
+      <FrontierSync />
     </>
   )
 }

@@ -29,6 +29,18 @@ export function today() {
 /** 今天打倒這隻 Boss 還有沒有專屬裝備可拿 */
 export const rewardReady = (id: CastleBossId) => progress.castle.claimed[id] !== today()
 
+/** 同一隻 Boss 同一天第一次打倒之後，經驗只剩這個比例 */
+export const CASTLE_EXP_REPEAT = 0.25
+/**
+ * 打倒這隻城堡 Boss 的經驗倍率：今天第一次是 1，之後是 CASTLE_EXP_REPEAT。
+ * 看的是和專屬裝備同一份每日紀錄（claimed），所以要在 onCastleBossKilled 更新紀錄之前呼叫（rewards.ts 發經驗時就算）。
+ * 手下（'minion'）和不是城堡 Boss 的 id 不打折。
+ */
+export function castleExpScale(bossId: string): number {
+  const def = castleBoss(bossId)
+  return def && !rewardReady(def.id) ? CASTLE_EXP_REPEAT : 1
+}
+
 const normals = CASTLE_BOSSES.filter((b) => !b.final)
 export const castleBeaten = (id: CastleBossId) => progress.castle.beaten.includes(id)
 /** 最終 Boss 是不是該出現了 */

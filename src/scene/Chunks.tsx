@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import * as THREE from 'three'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { RIVER, groundHeight, type Boulder } from '../data/terrain'
-import { ROADS, TREES, type Tuft } from '../data/world'
+import { ROADS, type TreeDef, type Tuft } from '../data/world'
 import { runtime } from '../game/runtime'
 import { CS, chunkContent, chunkKey, type ChunkContent } from '../world/chunks'
 import { activeKeys, markReady, pumpStream, subscribe, updateStream } from '../world/stream'
@@ -107,8 +107,8 @@ function Boulders({ items, sink }: { items: Boulder[]; sink: number }) {
 }
 
 /** 區塊內的樹：擋在相機與主角之間時樹冠淡出（樹冠材質由區塊自己建立、卸載時丟棄） */
-function ChunkTrees({ idx }: { idx: number[] }) {
-  const mats = useMemo(() => idx.map((i) => new THREE.MeshLambertMaterial({ color: TREES[i].color, flatShading: TREES[i].kind !== 'round' })), [idx])
+function ChunkTrees({ trees }: { trees: TreeDef[] }) {
+  const mats = useMemo(() => trees.map((t) => new THREE.MeshLambertMaterial({ color: t.color, flatShading: t.kind !== 'round' })), [trees])
   useEffect(() => () => mats.forEach((m) => m.dispose()), [mats])
   useFrame(({ camera }, dt) => {
     const cx = camera.position.x
@@ -118,8 +118,7 @@ function ChunkTrees({ idx }: { idx: number[] }) {
     const sz = runtime.player.z - cz
     const len2 = sx * sx + sz * sz || 1
     const k = 1 - Math.exp(-dt * 8)
-    idx.forEach((ti, n) => {
-      const t = TREES[ti]
+    trees.forEach((t, n) => {
       const u = ((t.x - cx) * sx + (t.z - cz) * sz) / len2
       let target = 1
       if (u > 0.02 && u < 1.05) {
@@ -139,11 +138,10 @@ function ChunkTrees({ idx }: { idx: number[] }) {
   })
   return (
     <>
-      {idx.map((ti, n) => {
-        const t = TREES[ti]
+      {trees.map((t, n) => {
         const m = mats[n]
         return (
-          <group key={ti} position={[t.x, 0, t.z]} rotation={[0, t.rot, 0]} scale={t.s}>
+          <group key={n} position={[t.x, 0, t.z]} rotation={[0, t.rot, 0]} scale={t.s}>
             <mesh geometry={t.kind === 'birch' ? GEO.birchTrunk : GEO.trunk} material={t.kind === 'birch' ? MAT.birch : MAT.bark} position={[0, t.kind === 'birch' ? 1.3 : 0.8, 0]} castShadow />
             {t.kind === 'round' ? (
               <>
@@ -268,7 +266,7 @@ function Chunk({ chunkK, onGroundClick }: { chunkK: string; onGroundClick: (e: T
       <Boulders items={c.boulders} sink={0.25} />
       <Boulders items={c.cliffs} sink={0.3} />
       <GlowProps crystals={c.crystals} shrooms={c.shrooms} />
-      {c.trees.length > 0 && <ChunkTrees idx={c.trees} />}
+      {c.trees.length > 0 && <ChunkTrees trees={c.trees} />}
     </group>
   )
 }

@@ -47,6 +47,15 @@ const shot = (name) => page.screenshot({ path: OUT + name + '.jpg', type: 'jpeg'
 await page.goto(URL_, { waitUntil: 'load' })
 await page.waitForFunction(() => window.__sw?.useGame, null, { timeout: 30000 })
 
+// 主線世界的城門位置取資料座標（town-config.json 的 externalPortal，已換算）：
+// PORTAL.trigger = 進城的圓心、RET = 出城後的落點、WAIT = 城門前等候的位置（落點再往北 1.7 m）
+const PORTAL = await page.evaluate(() => {
+  const p = window.__sw.townData.TOWN_PORTAL
+  return { trigger: { x: p.trigger.x, z: p.trigger.z }, ret: { x: p.ret.x, z: p.ret.z } }
+})
+const RET = PORTAL.ret
+const WAIT = { x: RET.x, z: RET.z - 1.7 }
+
 const state = () =>
   ev(() => {
     const sw = window.__sw
@@ -96,10 +105,10 @@ async function walkTo(x, z, timeout = 30000, tol = 0.6) {
 
 /** 走進城門的圓（觸發切換），等新地圖準備好；回傳載入時間 */
 async function walkThroughPortal(expect) {
-  const t = await ev(() => {
+  const t = await ev((portal) => {
     const sw = window.__sw
-    return sw.mapState.id === 'overworld' ? { x: 0.2, z: 36.4 } : { x: 0, z: 16.2 }
-  })
+    return sw.mapState.id === 'overworld' ? portal : { x: 0, z: 16.2 }
+  }, PORTAL.trigger)
   const t0 = Date.now()
   await ev(({ x, z }) => {
     const sw = window.__sw
@@ -152,7 +161,7 @@ await ev(() => {
 })
 await ready()
 // 走到城門前（沿南方街道）
-const toGate = await walkTo(0.2, 31.5, 40000)
+const toGate = await walkTo(WAIT.x, WAIT.z, 90000)
 check('從村子走到南方城門前', toGate.arrived, JSON.stringify(toGate))
 await ev(() => Object.assign(window.__sw.cam, { yaw: 0, yawT: 0, dist: 13, distT: 13, tilt: 0.1, tiltT: 0.1 }))
 await wait(900)
@@ -280,7 +289,7 @@ check('城門旁的門樓不能穿過', maxZ <= 14.65 - 0.3 && (await state()).m
 await walkTo(-3, 8)
 await ev(() => window.__sw.useGame.getState().saveGame())
 const saved = await ev(() => JSON.parse(localStorage.getItem('starwish.save.v1')))
-check('城內存檔：記下 mapId 與返回位置', saved.version === 3 && saved.mapId === 'starlight-town-meshy' && saved.returnPortal?.z === 33.2, JSON.stringify({ v: saved.version, map: saved.mapId, pos: saved.pos, ret: saved.returnPortal, region: saved.region }))
+check('城內存檔：記下 mapId 與返回位置', saved.version === 4 && saved.mapId === 'starlight-town-meshy' && saved.returnPortal?.z === RET.z, JSON.stringify({ v: saved.version, map: saved.mapId, pos: saved.pos, ret: saved.returnPortal, region: saved.region }))
 await ev(() => window.__sw.useGame.getState().backToTitle())
 await wait(1500)
 s = await state()
@@ -299,7 +308,7 @@ check('城內讀檔後不會被彈出', s.map === 'starlight-town-meshy', JSON.s
 // ── 7. 出城：回到城門外，不彈跳 ──
 const exit = await walkThroughPortal('overworld')
 s = await state()
-check('出城：回到城門外 (0.2, 33.2)', s.map === 'overworld' && Math.hypot(s.x - 0.2, s.z - 33.2) < 0.4, `(${s.x}, ${s.z}) 載入 ${JSON.stringify(exit)}`)
+check(`出城：回到城門外 (${RET.x}, ${RET.z})`, s.map === 'overworld' && Math.hypot(s.x - RET.x, s.z - RET.z) < 0.4, `(${s.x}, ${s.z}) 載入 ${JSON.stringify(exit)}`)
 check('出城：野外怪物放回來', s.enemies > 30, `enemies=${s.enemies}`)
 await wait(3000)
 s = await state()
@@ -310,18 +319,20 @@ await wait(1000)
 await shot('06_back_outside')
 
 // ── 8. 被事件怪（強敵）追的時候不能進城；一般野怪不擋 ──
-await walkTo(0.2, 31.5)
+await walkTo(WAIT.x, WAIT.z)
 await ev(() => {
   const sw = window.__sw
-  const e = sw.cstate.spawnEnemy({ name: '測試史萊姆', color: '#7ed957', x: 2.5, z: 30, level: 1, tag: 'qa' })
+  const h = sw.combat.units[0]
+  // 放在主角旁（跟原本一樣：主角東邊 2.3 m、北邊 1.5 m）
+  const e = sw.cstate.spawnEnemy({ name: '測試史萊姆', color: '#7ed957', x: h.x + 2.3, z: h.z - 1.5, level: 1, tag: 'qa' })
   e.atk = 0
   e.maxHp = e.hp = 99999
 })
 await wait(800)
-await ev(() => {
+await ev((portal) => {
   const sw = window.__sw
-  sw.runtime.path = sw.nav.findPath(sw.runtime.player, { x: 0.2, z: 36.4 })
-})
+  sw.runtime.path = sw.nav.findPath(sw.runtime.player, portal)
+}, PORTAL.trigger)
 let toast = null
 for (let i = 0; i < 16 && !toast; i++) {
   await wait(250)
@@ -335,17 +346,18 @@ await ev(() => {
   const sw = window.__sw
   sw.combat.units = sw.combat.units.filter((u) => u.tag !== 'qa')
 })
-say('戰鬥測試後走回', JSON.stringify(await walkTo(0.2, 31.5)), JSON.stringify(await state()))
+say('戰鬥測試後走回', JSON.stringify(await walkTo(WAIT.x, WAIT.z)), JSON.stringify(await state()))
 await wait(1500)
 // 一般史萊姆追著主角：照樣可以進城，回來時牠已經回到營地
 await ev(() => {
   const sw = window.__sw
+  const h = sw.combat.units[0]
   const e = sw.combat.units.find((u) => u.id === 'm4-2')
   e.alive = true
   e.hp = e.maxHp
   e.atk = 0
-  e.x = 1.8
-  e.z = 30.5
+  e.x = h.x + 1.6 // 主角東邊 1.6 m、北邊 1 m
+  e.z = h.z - 1
   e.targetId = 'hero'
 })
 await wait(500)
@@ -360,7 +372,7 @@ const slime = await ev(() => {
   return { target: e.targetId, d: +Math.hypot(e.x - e.homeX, e.z - e.homeZ).toFixed(1) }
 })
 check('出城後野怪不再追擊、回到營地', slime.target === null || slime.d < 3, JSON.stringify(slime))
-await walkTo(0.2, 31.5)
+await walkTo(WAIT.x, WAIT.z)
 await wait(800)
 
 // ── 9. 反覆進出 5 次：資源釋放 ──
@@ -375,7 +387,7 @@ for (let i = 0; i < 5; i++) {
   const outT = await memory()
   mem.push({ loop: i + 1, enterMs: a.loadMs, exitMs: b.loadMs, town: inT, world: outT })
   say('往返', i + 1, JSON.stringify(mem[i]))
-  await walkTo(0.2, 31.5)
+  await walkTo(WAIT.x, WAIT.z)
 }
 const g0 = mem[1].world.geo
 const gN = mem[4].world.geo
@@ -405,7 +417,7 @@ const mig2 = await ev(() => {
   const d = sw.save.readSave()
   return { map: d.mapId, ret: d.returnPortal, pos: d.pos }
 })
-check('城內存檔缺返回位置、位置超出範圍：補預設值', mig2.map === 'starlight-town-meshy' && mig2.ret?.z === 33.2 && Math.abs(mig2.pos.z) <= 18, JSON.stringify(mig2))
+check('城內存檔缺返回位置、位置超出範圍：補預設值', mig2.map === 'starlight-town-meshy' && mig2.ret?.z === RET.z && Math.abs(mig2.pos.z) <= 18, JSON.stringify(mig2))
 
 // ── 11. 城鎮模型載入失敗 → 退回城門外 ──
 await ev(() => {
@@ -420,22 +432,22 @@ await ev(() => {
   for (const u of sw.combat.units) if (u.team === 'enemy') (u.alive = false), (u.deadTime = -1e6)
 })
 await ready()
-await walkTo(0.2, 31.5, 40000)
+await walkTo(WAIT.x, WAIT.z, 90000)
 const sw0 = await ev(() => window.__sw.travel.travel.switches)
-await ev(() => {
+await ev((portal) => {
   const sw = window.__sw
-  sw.runtime.path = sw.nav.findPath(sw.runtime.player, { x: 0.2, z: 36.4 })
-})
+  sw.runtime.path = sw.nav.findPath(sw.runtime.player, portal)
+}, PORTAL.trigger)
 // 進城一次＋載入失敗退回一次
 await page.waitForFunction((n) => window.__sw.travel.travel.switches >= n + 2, sw0, { timeout: 30000 }).catch(() => {})
 await ready()
 await wait(700)
 s = await state()
 const failToast = await ev(() => window.__sw.useGame.getState().toast?.text)
-check('城鎮模型載入失敗：退回城門外、顯示原因', s.map === 'overworld' && Math.hypot(s.x - 0.2, s.z - 33.2) < 0.5 && /載入失敗/.test(failToast ?? ''), `${JSON.stringify(s)} toast=${failToast}`)
+check('城鎮模型載入失敗：退回城門外、顯示原因', s.map === 'overworld' && Math.hypot(s.x - RET.x, s.z - RET.z) < 0.5 && /載入失敗/.test(failToast ?? ''), `${JSON.stringify(s)} toast=${failToast}`)
 await page.unroute('**/town-environment.web.glb')
 // 失敗之後再進一次：要能正常載入（失敗的快取有清掉）
-await walkTo(0.2, 31.5)
+await walkTo(WAIT.x, WAIT.z)
 const retry = await walkThroughPortal('starlight-town-meshy')
 s = await state()
 check('載入失敗後再進城可以正常載入', s.map === 'starlight-town-meshy' && !s.loading, JSON.stringify(retry))

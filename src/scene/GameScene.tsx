@@ -98,7 +98,8 @@ export function GameScene() {
       flat
       // 解析度倍率上限：低畫質不放大（手機像素密度 3 倍時差很多）、中畫質 1.5、高畫質電腦 2 / 手機 1.5
       dpr={quality === 'saver' ? 1 : quality === 'mid' || isTouch ? [1, 1.5] : [1, 2]}
-      camera={{ fov: 40, near: 0.1, far: 400, position: [0, 6, 16] }}
+      // far 要蓋住整個世界：從世界一端看得到另一端的遠景山脈與地標（天空球跟著 far 縮放，見 Vista.tsx）
+      camera={{ fov: 40, near: 0.1, far: 900, position: [0, 6, 16] }}
       gl={{ antialias: true }}
     >
       <color key={castle ? 'c-bg' : 'bg'} attach="background" args={[castle ? CASTLE_SKY : SKY]} />

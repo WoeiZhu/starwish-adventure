@@ -97,8 +97,10 @@ const cam = (t, o) => t.ev((o) => Object.assign(window.__sw.cam, o), o)
   const t = await open({ viewport: { width: 1280, height: 720 } })
   const shot = (n) => t.page.screenshot({ path: OUT + n + '.png' })
   await newGame(t, 'high')
-  // 1. 城外遠望：站在南方街道上（城門北邊 22 m），鏡頭在身後往南看
-  await t.walkTo(0.2, 12)
+  // 南方城門的位置取資料座標（terrain.ts 的 ENTRANCES，已換算）；下面的站位都是離城門的相對距離
+  const gate = await t.ev(async () => (await import('/src/data/terrain.ts')).ENTRANCES.find((g) => g.id === 'gate_south'))
+  // 1. 城外遠望：站在南方街道上（城門北邊約 24 m），鏡頭在身後往南看。世界拉開後路程變長，逾時放寬
+  await t.walkTo(gate.x, gate.z - 24.2, 90000)
   await t.ev(() => (window.__sw.runtime.player.facing = 0))
   await cam(t, { yaw: Math.PI, yawT: Math.PI, distT: 11, tiltT: -0.32 })
   await t.wait(2500)
@@ -106,7 +108,7 @@ const cam = (t, o) => t.ev((o) => Object.assign(window.__sw.cam, o), o)
   say('城外遠望', await t.perf())
 
   // 2. 接近城門
-  await t.walkTo(0.2, 27)
+  await t.walkTo(gate.x, gate.z - 9.2)
   await t.wait(1600)
   await shot('2_approach_gate')
   const gateCam = await t.ev(() => {
@@ -211,15 +213,15 @@ const cam = (t, o) => t.ev((o) => Object.assign(window.__sw.cam, o), o)
     return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), facing: +p.facing.toFixed(2), skill: !!document.querySelector('.skillbar:not(.safe) .skill'), music: sw.music.musicState().want }
   })
   await t.page.screenshot({ path: OUT + '6b_back_outside.png' })
-  check('出城：回到城門外、面向北方、戰鬥按鈕恢復、音樂換回草原', s.z < 33.5 && s.z > 28 && s.skill && s.music === 'field', JSON.stringify({ ...s, ms: Date.now() - exitT0 }))
+  check('出城：回到城門外、面向北方、戰鬥按鈕恢復、音樂換回草原', s.z < gate.z - 2.7 && s.z > gate.z - 8.2 && s.skill && s.music === 'field', JSON.stringify({ ...s, ms: Date.now() - exitT0 }))
   await t.wait(1600)
   const stayed = await t.ev(() => window.__sw.mapState.id)
   check('出城後不會被彈回城裡', stayed === 'overworld')
   // 主線世界的城牆擋住（不能從牆邊繞進城）
-  const shellBlocked = await t.ev(() => {
+  const shellBlocked = await t.ev((gz) => {
     const sw = window.__sw
-    return [-10, -20, 12, 22].every((x) => sw.nav.isBlockedAt(x, 36.2))
-  })
+    return [-10, -20, 12, 22].every((x) => sw.nav.isBlockedAt(x, gz))
+  }, gate.z)
   check('主線世界：城牆擋住，只能從城門進城', shellBlocked)
   // 反覆進出：幾何體、貼圖不累積
   const mem = []

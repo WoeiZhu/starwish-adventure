@@ -267,9 +267,10 @@ async function newGame(classId) {
   // 走到草原（村子是安全區不能攻擊）
   await gev(() => {
     const sw = window.__sw
-    sw.runtime.path = sw.nav.findPath(sw.runtime.player, { x: 6, z: 27 })
+    // 舊座標 (6, 27) 換成世界座標；世界拉開後路程變長，逾時放寬
+    sw.runtime.path = sw.nav.findPath(sw.runtime.player, sw.layout.stretch({ x: 6, z: 27 }))
   })
-  await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 40000 })
+  await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 90000 })
   await gev(() => {
     const sw = window.__sw
     for (const u of sw.combat.units) if (u.team === 'enemy') (u.alive = false), (u.deadTime = -1e6)

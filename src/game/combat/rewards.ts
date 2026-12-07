@@ -1,10 +1,10 @@
 // 戰鬥獎勵：擊殺後的經驗與升級、掉落物、拾取、藥水。
-import { slimeStats } from '../../data/enemies'
+import { enemyStats } from '../../data/enemies'
 import { QUALITIES, makeItem, rollItem, type Item, type Quality, type Slot } from '../../data/items'
 import { sfx } from '../../systems/sfx'
 import { useGame } from '../store'
 import { POTION_HEAL, addExp, addItem, pointsLeft, progress, sellAdvice } from '../progress'
-import { onCastleBossKilled } from '../castle'
+import { castleExpScale, onCastleBossKilled } from '../castle'
 import { storyOnKill } from '../story'
 import { burst, emit, flash, pillar, ring } from './fx'
 import { addFeed, addFloater, applyStats, combat, dist, hero } from './state'
@@ -35,9 +35,11 @@ function spawnDrop(e: Unit, kind: 'gold' | 'potion' | 'item', amount: number, it
 /** 怪物被擊敗：全隊存活成員各自獲得經驗，並在地上留下掉落物 */
 export function onEnemyKilled(e: Unit) {
   progress.kills++
-  const stats = slimeStats(e.level)
+  const stats = enemyStats(e.level)
   const mult = e.tier === 'boss' ? 12 : e.tier === 'elite' ? 4 : 1
-  stats.exp *= mult
+  // 古堡 Boss 同一天第一次之後經驗只剩 25%（要在 onCastleBossKilled 更新每日紀錄之前算）；金幣不打折
+  const expScale = e.castle ? castleExpScale(e.castle) : 1
+  stats.exp = Math.round(stats.exp * mult * expScale)
   stats.gold *= mult
   for (const u of combat.units) {
     if (u.team !== 'party' || !u.alive || !u.classId) continue

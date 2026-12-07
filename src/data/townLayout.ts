@@ -7,6 +7,7 @@
 // 座標是「城鎮本地座標」：城門在南邊（+Z），城鎮往 -Z 延伸，進城後面向 -Z。
 // 主線世界的城門外觀用同一份配置表，旋轉 180° 後放到南方街道盡頭（townToWorld），
 // 所以從城外看到的城牆、塔、屋頂，和進城後看到的是同一個城鎮、方向一致。
+import { stretch } from './layout'
 import type { Collider } from './world'
 
 // ── 世界尺寸規範（公尺） ──
@@ -603,8 +604,8 @@ export function gridOf(L: TownLayout, colliders: Collider[]) {
 }
 
 // ── 主線世界的城門 ↔ 城鎮本地座標 ──
-/** 主線世界城門（南方街道盡頭）的位置 */
-export const WORLD_GATE = { x: 0.2, z: 36.2 }
+/** 主線世界城門（南方街道盡頭）的位置：舊座標 (0.2, 36.2) 拉伸後，要和 town-config.json 的 gatePositionThree 一致 */
+export const WORLD_GATE = stretch({ x: 0.2, z: 36.2 })
 /** 城鎮本地 → 主線世界：旋轉 180°，本地的城門對到世界的城門 */
 export function townToWorld(L: TownLayout, x: number, z: number) {
   const gx = L.gate?.x ?? L.arch?.x ?? 0

@@ -1,13 +1,12 @@
 // 戰鬥模擬：每幀更新計時器、怪物 AI、隊友 AI、主角自動普攻、投射物與範圍效果。
 import { CASTLE_NAME, CASTLE_SPAWN } from '../../data/castle'
 import { CLASSES, type BuffStat } from '../../data/classes'
-import { ENEMY, SIGHT, SPECIES, SPORE, aggroRange, scaledEnemyLevel } from '../../data/enemies'
-import { CAMPFIRES } from '../../data/terrain'
-import { AREA_BOSSES, SPAWN } from '../../data/world'
+import { ENEMY, SIGHT, SPECIES, SPORE, aggroRange } from '../../data/enemies'
+import { AREA_BOSSES, regionAt } from '../../data/world'
 import { resolveCollisions } from '../../systems/collision'
 import { findPath } from '../../systems/pathfinding'
 import { inCastle, inOverworld, safeAt } from '../../world/maps'
-import { storyReached } from '../progress'
+import { nearestRespawn } from '../waypoints'
 import { RUN_SPEED, WALK_SPEED, runtime } from '../runtime'
 import { useGame } from '../store'
 import { moveAxis } from '../../systems/input'
@@ -191,11 +190,11 @@ function updateSpores(dt: number) {
   }
 }
 
-/** 怪物重生：一般怪依主角等級調整，區域首領固定比主角高一級，並廣播出現的訊息 */
+/** 怪物重生：回到出生點、能力重算（野怪與區域首領的等級固定，不隨主角成長），區域首領並廣播出現的訊息 */
 function reviveEnemy(e: Unit) {
   const def = e.area ? AREA_BOSSES.find((d) => d.id === e.area) : undefined
   e.alive = true
-  setEnemyLevel(e, def ? hero().level + def.levelBonus : scaledEnemyLevel(e.baseLevel, hero().level))
+  setEnemyLevel(e, e.level)
   e.x = e.homeX
   e.z = e.homeZ
   e.ai.returning = false
@@ -219,10 +218,13 @@ function syncAreaBosses() {
   if (!inOverworld()) return
   for (const d of AREA_BOSSES) {
     if (combat.units.some((u) => u.area === d.id)) continue
-    if (areaBossUnlocked(d.id)) spawnAreaBoss(d, hero().level)
+    if (areaBossUnlocked(d.id)) spawnAreaBoss(d)
   }
 }
 let bossSync = 0
+
+/** 目標是不是在這隻怪物出生區域之外（只有野怪與區域首領有 homeRegion；設計 5.3 規則 3） */
+const leftHomeRegion = (e: Unit, t: { x: number; z: number }) => e.homeRegion !== null && regionAt(t.x, t.z) !== e.homeRegion
 
 // ── 怪物 AI：待機遊走 → 發現隊伍追擊 → 近身攻擊 → 離家太遠就回去 ──
 function enemyAI(e: Unit, party: Unit[], dt: number) {
@@ -280,8 +282,8 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
     t = undefined
     e.ai.returning = homeD > 2.6
   }
-  // 事件怪物（不重生）不會放棄追擊
-  if (t && (!t.alive || (e.respawns && (homeD > ENEMY.leash || dist(e, t) > SIGHT.giveUp)))) {
+  // 事件怪物（不重生）不會放棄追擊；野怪與區域首領追到目標離開自己的區域，和超過 leash 一樣放棄回家
+  if (t && (!t.alive || (e.respawns && (homeD > ENEMY.leash || dist(e, t) > SIGHT.giveUp || leftHomeRegion(e, t))))) {
     t = undefined
     e.ai.returning = homeD > 2.6
   }
@@ -291,8 +293,9 @@ function enemyAI(e: Unit, party: Unit[], dt: number) {
     if (!e.respawns) t = nearest(party, e, 30)
     else if (combat.hush <= 0) {
       const see = aggroRange(e.tier)
+      // 在別的區域的人不算發現（否則站在邊界另一側會一直被發現、又馬上放棄）
       t = nearest(
-        party.filter((p) => !safeAt(p.x, p.z) && dist(p, e) < (p.kind === 'hero' ? see : see * SIGHT.ally)),
+        party.filter((p) => !safeAt(p.x, p.z) && dist(p, e) < (p.kind === 'hero' ? see : see * SIGHT.ally) && !leftHomeRegion(e, p)),
         e,
       )
     }
@@ -805,23 +808,13 @@ function allyAI(u: Unit, slot: number, h: Unit, engaged: Unit[], party: Unit[], 
 
 // ── 主角：選目標與技能時機由玩家決定，普通攻擊自動執行 ──
 function respawnHero(h: Unit) {
-  // 在最近、已解鎖的營火醒來；沒有營火比村子近就回星光村
-  let spot = { x: SPAWN.x, z: SPAWN.z, name: '星光村' }
-  let best = Math.hypot(h.x - SPAWN.x, h.z - SPAWN.z)
+  // 在最近、已解鎖的營火或傳送石醒來；都沒有比村子近的就回星光村（game/waypoints.ts）
+  let spot: { x: number; z: number; name: string } = nearestRespawn(h.x, h.z)
   // 城堡裡倒下：回到城門外的石橋；打贏的 Boss 不會重來，Boss 的手下收掉
-  const castle = inCastle()
-  if (castle) {
+  if (inCastle()) {
     spot = { x: CASTLE_SPAWN.x, z: CASTLE_SPAWN.z, name: `${CASTLE_NAME}入口` }
     combat.units = combat.units.filter((u) => u.castle !== 'minion')
     combat.hazards.length = 0
-  }
-  for (const c of castle ? [] : CAMPFIRES) {
-    if (!storyReached(c.from)) continue
-    const d = Math.hypot(h.x - c.x, h.z - c.z)
-    if (d < best) {
-      best = d
-      spot = { x: c.x, z: c.z + 1.6, name: c.name }
-    }
   }
   runtime.player.x = spot.x
   runtime.player.z = spot.z
@@ -888,7 +881,7 @@ function heroTarget(h: Unit, engaged: Unit[]) {
 
 function heroUpdate(h: Unit, engaged: Unit[], dt: number) {
   if (!h.alive) {
-    if (combat.heroDown === 0) useGame.getState().showToast(inCastle() ? '你倒下了… 3 秒後回到城堡入口，打贏的 Boss 不會重來' : '你倒下了… 3 秒後在最近的營火（或星光村）醒來')
+    if (combat.heroDown === 0) useGame.getState().showToast(inCastle() ? '你倒下了… 3 秒後回到城堡入口，打贏的 Boss 不會重來' : '你倒下了… 3 秒後在最近的營火或傳送石（或星光村）醒來')
     combat.heroDown += dt
     return
   }

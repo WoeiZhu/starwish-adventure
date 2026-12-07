@@ -26,6 +26,11 @@ import { townStats } from './scene/Town'
 import { castleStats } from './scene/Castle'
 import * as cutsceneMod from './game/cutscene'
 import * as mapDraw from './ui/mapDraw'
+import * as layout from './data/layout'
+import * as shapes from './data/regionShapes'
+import * as worldData from './data/world'
+import * as frontier from './game/frontier'
+import * as waypoints from './game/waypoints'
 import { loadUi } from './ui/LoadingScreen'
 import './styles.css'
 import './menu.css'
@@ -37,7 +42,7 @@ import './skillbar.css'
 // 開發模式下把遊戲狀態掛到 window，方便在主控台檢查與自動化測試
 if (import.meta.env.DEV) {
   Object.assign(window, {
-    __sw: { combat, cstate, sim, actions, runtime, useGame, progress, prog, items, townData, castleData, castleGear, castle, music, story, nav, travel, save, mapState, maps, townStats, castleStats, cutscene: cutsceneMod, loadUi, mapDraw, stream: { ...stream, stats: stream.streamStats } },
+    __sw: { layout, shapes, worldData, frontier, waypoints, combat, cstate, sim, actions, runtime, useGame, progress, prog, items, townData, castleData, castleGear, castle, music, story, nav, travel, save, mapState, maps, townStats, castleStats, cutscene: cutsceneMod, loadUi, mapDraw, stream: { ...stream, stats: stream.streamStats } },
   })
 }
 

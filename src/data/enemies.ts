@@ -64,12 +64,20 @@ export const SPORE = {
 }
 
 export const ENEMY = {
+  /**
+   * 體型隨等級變大只算到這一級：15～50 級的怪物和 14 級的同階怪物一樣大（新區域的怪靠換色區別）。
+   * 資料單位（state.ts 的 u.scale）與畫面（scene/Enemy.tsx）共用，用 scaleLevel 取等級。
+   */
+  scaleLevelCap: 14,
   /** 離出生點超過此距離就放棄追擊回家 */
   leash: 18,
   /** 普通怪被擊敗後重生的秒數 */
   respawn: 20,
   maxLevel: 50,
 }
+
+/** 算體型用的等級：超過 ENEMY.scaleLevelCap 的部分不再變大 */
+export const scaleLevel = (level: number) => Math.min(level, ENEMY.scaleLevelCap)
 
 /** 視野：怪物與隊伍彼此偵測到的距離（公尺）。想調整誰多遠會發現誰，改這張表就好 */
 export const SIGHT = {
@@ -104,7 +112,8 @@ export const SIGHT = {
 
 export const aggroRange = (tier: 'normal' | 'elite' | 'boss') => SIGHT[tier]
 
-export function slimeStats(level: number): EnemyStats {
+/** 12 級以下的能力：生命每級 ×1.17、攻擊每級 ×1.105（複利）。只給 enemyStats 用 */
+function slimeStats(level: number): EnemyStats {
   const k = level - 1
   return {
     hp: Math.round(420 * Math.pow(1.17, k)),
@@ -118,19 +127,29 @@ export function slimeStats(level: number): EnemyStats {
 }
 
 /**
- * 霧隱古堡的怪物能力：等級跟著主角走，所以不能用 slimeStats 的複利成長
- * （每級生命 +17%、攻擊 +10.5%，隊伍只是接近直線變強，30 級時一隻 Boss 要打 10 分鐘、50 級碰一下就倒）。
- * 12 級以下和野外相同；之後以 12 級為基準直線成長，讓各等級打起來的時間和危險程度差不多。
+ * 全部怪物（野外、區域首領、霧隱古堡、事件怪）共用的能力曲線。
+ * 12 級以下是複利成長；照這條曲線一路算下去，30 級時一隻 Boss 要打 10 分鐘、50 級碰一下就倒
+ * （每級生命 +17%、攻擊 +10.5%，隊伍只是接近直線變強）。
+ * 所以 12 級之後以 12 級為基準直線成長，讓各等級打起來的時間和危險程度差不多。
+ *
+ * 兩條斜率（形狀都是從 12 級起的直線，只有生命的斜率不同）：
+ * - ENEMY_GROWTH：野外怪物、區域首領、事件怪。生命每級 +3.5%：隊伍的裝備與技能點到後面成長比怪物快，
+ *   +7.8% 時新區域中間等級打一隻一般怪要 LV.6 打森林哥布林的 1.6～2.3 倍；+3.5% 後是 1.25～1.5 倍（tools/qa/pace-qa.mjs 實測）。
+ * - CASTLE_GROWTH：霧隱古堡的 Boss 與手下（setEnemyLevel 看 u.castle 選用）。生命每級 +7.8%，是終局挑戰，
+ *   docs/castle-challenge.md 的強度（跟著主角等級 +1～3）照這個斜率調的，不跟著野外降。
+ * 攻擊兩條都是每級 +6.2%。
  */
-export const CASTLE_GROWTH = { from: 12, hp: 0.078, atk: 0.062 }
-export function castleStats(level: number): EnemyStats {
-  const s = slimeStats(level)
-  const over = level - CASTLE_GROWTH.from
-  if (over <= 0) return s
-  const base = slimeStats(CASTLE_GROWTH.from)
-  return { ...s, hp: Math.round(base.hp * (1 + CASTLE_GROWTH.hp * over)), atk: Math.round(base.atk * (1 + CASTLE_GROWTH.atk * over)) }
+export interface EnemyGrowth {
+  from: number
+  hp: number
+  atk: number
 }
-
-/** 重生時的等級：基礎等級隨主角成長提高，讓練功一直有意義 */
-export const scaledEnemyLevel = (baseLevel: number, heroLevel: number) =>
-  Math.min(ENEMY.maxLevel, baseLevel + Math.floor((heroLevel - 1) / 2))
+export const ENEMY_GROWTH: EnemyGrowth = { from: 12, hp: 0.035, atk: 0.062 }
+export const CASTLE_GROWTH: EnemyGrowth = { from: 12, hp: 0.078, atk: 0.062 }
+export function enemyStats(level: number, growth: EnemyGrowth = ENEMY_GROWTH): EnemyStats {
+  const s = slimeStats(level)
+  const over = level - growth.from
+  if (over <= 0) return s
+  const base = slimeStats(growth.from)
+  return { ...s, hp: Math.round(base.hp * (1 + growth.hp * over)), atk: Math.round(base.atk * (1 + growth.atk * over)) }
+}

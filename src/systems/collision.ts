@@ -2,6 +2,7 @@
 // 城鎮只有三十幾個碰撞體，直接全部檢查。
 import { CASTLE_BOUNDS, CASTLE_COLLIDERS } from '../data/castle'
 import { TOWN_BOUNDS, TOWN_COLLIDERS } from '../data/town'
+import { clampToWalk, inWalk } from '../data/regionShapes'
 import { BOUNDS, type Collider, type Vec2 } from '../data/world'
 import { forColliders as forWorldColliders } from '../world/colliderIndex'
 import { inCastle, inOverworld, inTown } from '../world/maps'
@@ -57,6 +58,12 @@ export function resolveCollisions(p: Vec2, radius: number) {
   const b = inTown() ? TOWN_BOUNDS : inCastle() ? CASTLE_BOUNDS : BOUNDS
   p.x = Math.max(b.minX, Math.min(b.maxX, p.x))
   p.z = Math.max(b.minZ, Math.min(b.maxZ, p.z))
+  // 主線世界不是長方形：走出各區多邊形的聯集（山、海）就拉回邊界上
+  if (inOverworld() && !inWalk(p.x, p.z)) {
+    const q = clampToWalk(p.x, p.z)
+    p.x = q.x
+    p.z = q.z
+  }
 }
 
 /**

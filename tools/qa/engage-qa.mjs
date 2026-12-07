@@ -36,15 +36,15 @@ await ev(() => {
   sw.useGame.setState({ dialog: null })
 })
 await page.waitForFunction(() => !window.__sw.mapState.loading && !window.__sw.stream.isPriming(), null, { timeout: 60000 })
-await ev(() => {
+// 測試場地：四周 16 m 都走得通、也不在安全區的空地（舊座標 (15, 15)，用 sw.layout.stretch 換成世界座標）
+// （怪放到牆後面主角走不過去、放進安全區怪會直接脫戰，測到的就不是選目標的規則；下面的「場地檢查」會抓出來）
+const base = await ev(() => window.__sw.layout.stretch({ x: 15, z: 15 }))
+await ev((base) => {
   const sw = window.__sw
   for (const u of sw.combat.units) if (u.team === 'enemy') (u.alive = false), (u.deadTime = -1e6)
-  sw.runtime.path = sw.nav.findPath(sw.runtime.player, { x: 15, z: 15 })
-})
-await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 60000 })
-// 測試場地：四周 16 m 都走得通、也不在安全區的空地
-// （怪放到牆後面主角走不過去、放進安全區怪會直接脫戰，測到的就不是選目標的規則；下面的「場地檢查」會抓出來）
-const base = { x: 15, z: 15 }
+  sw.runtime.path = sw.nav.findPath(sw.runtime.player, base)
+}, base)
+await page.waitForFunction(() => !window.__sw.runtime.path, null, { timeout: 120000 })
 const unreachable = []
 
 /**

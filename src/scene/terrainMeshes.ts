@@ -2,7 +2,7 @@
 // 純函式、可指定範圍，第二階段分區塊載入時每個區塊用同一套函式產生，接縫自然對齊。
 import * as THREE from 'three'
 import { REGIONS, regionAt } from '../data/regions'
-import { RIVER, groundHeight, outsideWalk, type P2 } from '../data/terrain'
+import { RIVER, groundHeight, outsideWalk, seaDist, type P2 } from '../data/terrain'
 
 const tmp = new THREE.Color()
 const tmp2 = new THREE.Color()
@@ -18,29 +18,42 @@ function noise(x: number, z: number) {
   )
 }
 
-/** 地面顏色：區域主色＋雜訊斑塊；區域交界用周圍取樣平均，避免硬邊 */
+const SAND = new THREE.Color('#ecdcae')
+const SEABED = new THREE.Color('#b9c9a8')
+const R = 3.2
+const OFF = [
+  [0, 0],
+  [R, 0],
+  [-R, 0],
+  [0, R],
+  [0, -R],
+]
+
+/** 地面顏色：區域主色＋雜訊斑塊；區域交界用周圍取樣平均，避免硬邊。範圍外是邊界的深綠、丘陵的淺綠；靠海是沙灘、海底 */
 export function groundColor(x: number, z: number, out: THREE.Color) {
-  out.setRGB(0, 0, 0)
-  const R = 3.2
-  const OFF = [
-    [0, 0],
-    [R, 0],
-    [-R, 0],
-    [0, R],
-    [0, -R],
-  ]
-  const n = noise(x, z) * 0.5 + 0.5
-  for (const [dx, dz] of OFF) {
-    const p = REGIONS[regionAt(x + dx, z + dz)].palette.ground
-    tmp.set(p[0]).lerp(tmp2.set(p[1]), n)
-    out.r += tmp.r / OFF.length
-    out.g += tmp.g / OFF.length
-    out.b += tmp.b / OFF.length
-  }
-  // 範圍外：慢慢轉成邊界的深綠，再往外是丘陵的淺綠
   const o = outsideWalk(x, z)
-  if (o > 0) out.lerp(BORDER_GREEN, Math.min(1, o / 10))
+  // 離範圍 10 m 以上時區域色會整個被邊界綠蓋掉，不必取樣（遠景地面幾乎都在這裡，省很多時間）
+  if (o >= 10) out.copy(BORDER_GREEN)
+  else {
+    out.setRGB(0, 0, 0)
+    const n = noise(x, z) * 0.5 + 0.5
+    for (const [dx, dz] of OFF) {
+      const p = REGIONS[regionAt(x + dx, z + dz)].palette.ground
+      tmp.set(p[0]).lerp(tmp2.set(p[1]), n)
+      out.r += tmp.r / OFF.length
+      out.g += tmp.g / OFF.length
+      out.b += tmp.b / OFF.length
+    }
+    // 範圍外：慢慢轉成邊界的深綠
+    if (o > 0) out.lerp(BORDER_GREEN, o / 10)
+  }
+  // 再往外是丘陵的淺綠
   if (o > 14) out.lerp(HILL_GREEN, Math.min(1, (o - 14) / 40))
+  if (o > 0) {
+    const sea = seaDist(x, z)
+    if (sea < 0) out.copy(SAND).lerp(SEABED, Math.min(1, -sea / 12))
+    else if (sea < 8) out.lerp(SAND, 1 - sea / 8)
+  }
   return out
 }
 

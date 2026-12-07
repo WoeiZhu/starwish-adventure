@@ -4,7 +4,8 @@ import { CLASSES, CLASS_ORDER, MAX_LEVEL, type ClassId } from '../data/classes'
 import { gearFx, type GearFx } from '../data/castleGear'
 import { SLOTS, itemScore, type Item, type Slot } from '../data/items'
 import { TREES, type TreeNode } from '../data/skilltree'
-import { refreshGates } from '../data/world'
+import type { RegionId } from '../data/regionShapes'
+import { refreshFrontier } from './frontier'
 
 export interface MemberProgress {
   level: number
@@ -74,6 +75,11 @@ export const C2_HUNT_GOAL = 4
 const newStory = (): StoryState => ({ step: 'talk', huntKills: 0, chests: [], c2Wolf: 0, c2Shroom: 0 })
 /** 劇情是否已經推進到（或超過）某一步 */
 export const storyReached = (step: StoryStep) => STORY_STEPS.indexOf(progress.story.step) >= STORY_STEPS.indexOf(step)
+/** 推進劇情（新區域的關卡跟著劇情開放，所以一起更新） */
+export function setStoryStep(step: StoryStep) {
+  progress.story.step = step
+  refreshFrontier()
+}
 
 export const BAG_LIMIT = 40
 export const POTION_HEAL = 0.45
@@ -96,13 +102,17 @@ export const progress = {
   /** 已解鎖的地圖捷徑（例如放下的吊橋 id）；寶箱另外記在 story.chests */
   unlocks: [] as string[],
   castle: newCastle(),
+  /** 已解鎖的傳送石 id（data/waypoints.ts；game/waypoints.ts 的 checkWaypoints 寫入） */
+  waypoints: [] as string[],
+  /** 去過的區域（世界地圖只顯示去過的；game/waypoints.ts 的 visitRegion 寫入）。星光村一開始就算去過 */
+  regions: ['village'] as RegionId[],
 }
 
 /** 解鎖捷徑：記錄下來並更新碰撞（尋路網格會自動重建） */
 export function unlock(id: string) {
   if (progress.unlocks.includes(id)) return false
   progress.unlocks.push(id)
-  refreshGates(progress.unlocks)
+  refreshFrontier()
   return true
 }
 
@@ -118,10 +128,24 @@ export function resetProgress() {
   progress.story = newStory()
   progress.unlocks = []
   progress.castle = newCastle()
-  refreshGates(progress.unlocks)
+  progress.waypoints = []
+  progress.regions = ['village']
+  refreshFrontier()
 }
 
-export const expToNext = (level: number) => Math.round(30 * Math.pow(level, 1.45) + 20)
+/**
+ * 升級所需經驗。14 級以下維持原公式 round(30·L^1.45 + 20)（現有六區的練等速度不變）。
+ * 15 級起（新四區）再乘一個倍率 PACE.mul × (PACE.from / L)^PACE.falloff：15 級 ×10、50 級約 ×3.6。
+ * 怪物的經驗（16 + 12·L）不動，所以每個等級的怪給的經驗隨等級單調上升，沒有哪個等級的怪比低一級的怪更少。
+ * 為什麼要乘：照原公式，新區域每級只要打 8～15 隻同級怪，一個區域約半小時就練完；乘上去之後每級約 51～79 隻（15 級 79、50 級 51），
+ * 四區各約 1.5～2 小時（設計 6.3；tools/qa/pace-qa.mjs 用實戰擊殺時間驗證）。倍率隨等級遞減，是因為高原、荒原各 7 級，
+ * 海岸、巨樹各 9 級，後面的區域每級要少一點才會花差不多時間。
+ */
+export const PACE = { from: 15, mul: 10, falloff: 0.85 }
+export const expToNext = (level: number) => {
+  const base = 30 * Math.pow(level, 1.45) + 20
+  return Math.round(level < PACE.from ? base : base * PACE.mul * Math.pow(PACE.from / level, PACE.falloff))
+}
 export const itemByUid = (uid: string | undefined) => (uid ? progress.inventory.find((i) => i.uid === uid) : undefined)
 export const equippedItem = (classId: ClassId, slot: Slot) => itemByUid(progress.members[classId].equip[slot])
 /** 物品目前被誰裝備（沒有則回傳 undefined） */
@@ -385,6 +409,8 @@ export function addExp(classId: ClassId, amount: number) {
     ups++
   }
   if (m.level >= MAX_LEVEL) m.exp = 0
+  // 升級可能讓新區域的關卡開放
+  if (ups > 0) refreshFrontier()
   return ups
 }
 
