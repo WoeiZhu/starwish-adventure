@@ -6,6 +6,16 @@ export type ZoneStyle = 'rain' | 'meteor' | 'frost' | 'holy'
 /** crit 為暴擊率絕對值（0.2 = +20%）；moveSpeed 為移動速度比例 */
 export type BuffStat = 'atkSpeed' | 'atk' | 'def' | 'maxHp' | 'guard' | 'crit' | 'moveSpeed'
 
+/**
+ * 自帶動作模型站著／走路時疊在手臂上的微調（左側，模型空間尤拉角，弧度：X 左右軸、Y 上下軸、Z 前後軸）。
+ * 右側自動鏡像為 (x, -y, -z)。出招、治療、倒下時不疊。見 docs/companions.md「手臂姿勢」。
+ */
+export interface ArmPose {
+  arm: [number, number, number]
+  fore: [number, number, number]
+  hand: [number, number, number]
+}
+
 /** 技能效果：一個技能可以由多個效果組成 */
 export type SkillEffect =
   /** 朝目標發射投射物；pierce = 直線穿透，splash = 命中後的擴散半徑 */
@@ -69,7 +79,7 @@ export interface ClassDef {
   colors: { primary: string; secondary: string; accent: string }
   weapon: WeaponKind
   /** 自帶動作片段的模型（第二章夥伴）：file 相對 public/models；hide = 要隱藏的模型節點 */
-  clipModel?: { file: string; hide?: string[] }
+  clipModel?: { file: string; hide?: string[]; armPose?: ArmPose }
   /** 治療技能播放的動作片段（模型有 Heal 動作時） */
   healClip?: string
 }
@@ -345,7 +355,11 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     attack: { range: 1.5, interval: 0.75, ranged: false, crit: 0.25, color: '#c9f27a' },
     colors: { primary: '#3f6b4f', secondary: '#5a3d2b', accent: '#c9f27a' },
     weapon: 'none',
-    clipModel: { file: 'starwish-characters-20261126-v002/A02/character-game.web.glb' },
+    clipModel: {
+      file: 'starwish-characters-20261126-v002/A02/character-game.web.glb',
+      // 上臂往身體收、前臂放下；手掌往回轉，雙刀才會照原本垂在腿外側
+      armPose: { arm: [0, 0, -0.35], fore: [0.5, 0, 0], hand: [-1.2, -0.5, 0] },
+    },
   },
   apothecary: {
     id: 'apothecary',
@@ -399,7 +413,7 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     colors: { primary: '#7a9a5c', secondary: '#6b3d5e', accent: '#a6e05a' },
     weapon: 'none',
     // 模型的丟藥瓶動作自帶飛行藥瓶：改由遊戲的投射物表現，避免畫兩次
-    clipModel: { file: 'starwish-characters-20261126-v002/A04/character-game.web.glb', hide: ['AttackProjectile', 'AnimatedProjectile'] },
+    clipModel: { file: 'starwish-characters-20261126-v002/A04/character-game.web.glb', hide: ['AttackProjectile', 'AnimatedProjectile'], armPose: { arm: [0, 0, -0.4], fore: [0.5, 0, 0], hand: [0, 0, 0] } },
     healClip: 'Heal',
   },
 }

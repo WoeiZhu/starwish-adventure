@@ -6,12 +6,13 @@ import { useFrame } from '@react-three/fiber'
 import { RUN_SPEED, WALK_SPEED } from '../../game/runtime'
 import { useGame } from '../../game/store'
 import { animDt } from '../../game/combat/feel'
-import { crossFade, useClipModel } from './clipModel'
+import { applyArmPose, crossFade, restoreArmPose, useClipModel } from './clipModel'
 import type { CharacterModelProps } from './types'
 import { ClipEquipment } from './ClipEquipment'
 
 /** 與 GlbCharacter 相同的人物高度，NPC 站在一起比例才一致 */
 const TARGET_HEIGHT = 1.4
+const LOCOMOTION = ['Idle', 'Walk', 'Run']
 
 export function ClipCharacter({ appearance, motion }: CharacterModelProps) {
   const model = useClipModel(appearance.clipModelUrl!, appearance.clipHeight ?? TARGET_HEIGHT)
@@ -20,6 +21,8 @@ export function ClipCharacter({ appearance, motion }: CharacterModelProps) {
   const once = useRef<{ action: THREE.AnimationAction; until: number } | null>(null)
   const prev = useRef({ attack: 0, seq: motion?.current?.actionSeq ?? 0, dead: false })
   const clock = useRef(0)
+  /** 手臂微調目前的強度（限制每幀變化，見 useFrame） */
+  const armW = useRef(0)
 
   useEffect(() => {
     for (const name of appearance.clipHide ?? []) {
@@ -42,6 +45,8 @@ export function ClipCharacter({ appearance, motion }: CharacterModelProps) {
     if (useGame.getState().paused) return
     const dt = animDt(Math.min(dtRaw, 0.05)) // 頓幀時動作一起停住
     clock.current += dt
+    const armPose = appearance.clipArmPose
+    if (armPose) restoreArmPose(model.bones)
     const m = motion?.current
     const speed = m?.speed ?? 0
     const p = prev.current
@@ -84,6 +89,21 @@ export function ClipCharacter({ appearance, motion }: CharacterModelProps) {
       model.mixer.timeScale = want === 'Idle' ? 1 : THREE.MathUtils.clamp(speed / base, 0.6, 1.6)
     } else model.mixer.timeScale = 1
     model.mixer.update(dt)
+
+    // 手臂微調只跟著站著／走路／跑步：強度 = 這三個動作目前的混合權重，出招、倒下時隨淡出自然消失
+    if (armPose) {
+      let w = 0
+      // 沒播過的動作 getEffectiveWeight() 預設是 1，只算正在播的
+      for (const name of LOCOMOTION) {
+        const a = model.actions[name]
+        if (a?.isRunning()) w += a.getEffectiveWeight()
+      }
+      // 待機淡入途中又出手時，three 的 fadeOut 會讓待機權重瞬間回到 1：限制每幀變化，與出招的 0.1 秒淡入同速
+      const step = dt / 0.1
+      armW.current += THREE.MathUtils.clamp(Math.min(1, w) - armW.current, -step, step)
+      applyArmPose(model.bones, model.scene, armPose, armW.current)
+      model.scene.userData.armPoseWeight = armW.current
+    }
   })
 
   return <>

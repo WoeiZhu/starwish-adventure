@@ -1,5 +1,5 @@
 // 外觀設定：性別外觀與職業服裝分開，組合成角色模型的輸入。
-import { CLASSES, type ClassId, type WeaponKind } from './classes'
+import { CLASSES, type ArmPose, type ClassId, type WeaponKind } from './classes'
 import { CLASS_WEAPONS, SHIELD_URLS, type ClipEquipment } from './weaponModels'
 
 export type Gender = 'boy' | 'girl'
@@ -23,6 +23,8 @@ export interface Appearance {
   clipHeight?: number
   /** clipModelUrl 模型裡要隱藏的節點（例如動作自帶的飛行藥瓶） */
   clipHide?: string[]
+  /** clipModelUrl 模型站著／走路時的手臂微調（第二章夥伴） */
+  clipArmPose?: ArmPose
   /** 已裝備武器的品質顏色；程序化武器（武器模型載入失敗時）的裝飾與發光改用此色 */
   weaponTint?: string
   /** 手上的武器模型（武器包 GLB）；沒有或載入失敗時用程序化武器 */
@@ -84,6 +86,7 @@ export function buildAppearance(gender: Gender, classId: ClassId, gear?: GearLoo
     // 第二章夥伴沿用動作模型；獨立換裝改用無手持武器且帶掛點的版本。
     clipModelUrl: look.clipEquipment ? modelUrl(look.clipEquipment.bodyFile) : cls.clipModel && modelUrl(cls.clipModel.file),
     clipHide: cls.clipModel?.hide,
+    clipArmPose: cls.clipModel?.armPose,
     ...look,
   }
 }

@@ -85,7 +85,7 @@ function Ally({ classId }: { classId: ClassId }) {
   })
 
   return (
-    <group ref={group} visible={false}>
+    <group ref={group} visible={false} name={`ally:${classId}`}>
       <group ref={body}>
         <CharacterModel appearance={appearance} motion={motion} />
       </group>
