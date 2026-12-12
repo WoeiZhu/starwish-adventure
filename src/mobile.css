@@ -215,3 +215,18 @@ html.touch body {
     padding: 14px 18px;
   }
 }
+
+/* Keep every shop choice reachable on short landscape screens. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .app .panel.dialog {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    bottom: auto;
+    max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 12px;
+  }
+  .app .panel.dialog .choices { max-height: none; overflow: visible; }
+  .app .panel.dialog .choice { min-height: 44px; }
+}

@@ -46,7 +46,9 @@ import {
 } from './procedural'
 
 const DIR = 'starwish-town-meshy-20261123-v001/'
-export const moduleUrl = (a: ModuleId, lod: boolean) => modelUrl(`${DIR}${a}${lod ? '.lod' : ''}.web.glb`)
+export const moduleUrl = (a: ModuleId, lod: boolean) => a === 'house-amber'
+  ? modelUrl('starwish-town-ai3d-v3/house-amber.web.glb')
+  : modelUrl(`${DIR}${a}${lod ? '.lod' : ''}.web.glb`)
 
 export const town2Stats = { drawables: 0, instances: 0 }
 

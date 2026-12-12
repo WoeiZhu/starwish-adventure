@@ -50,12 +50,16 @@ function readVariant(): TownVariant {
 }
 export const TOWN_VARIANT: TownVariant = typeof window === 'undefined' ? 'classic' : readVariant()
 export const NEW_TOWN = TOWN_VARIANT !== 'classic'
+/** 方案 B 使用琥珀屋。專用測試入口可切回原店；緊急回退可在建置時指定 original。 */
+const USE_AMBER_SHOP = import.meta.env.VITE_WEAPON_SHOP !== 'original' &&
+  (import.meta.env.MODE !== 'town-test' || new URLSearchParams(location.search).get('ai3d') === 'amber')
 /** 人物縮放：新版城鎮才套用（原版維持原尺寸） */
 export const CHAR_SCALE = NEW_TOWN ? WORLD_SCALE.char : 1
 
 // ── 模組 ──
 export type ModuleId =
   | 'weapon-shop'
+  | 'house-amber'
   | 'general-store'
   | 'adventurers-guild'
   | 'town-inn'
@@ -67,6 +71,7 @@ export type ModuleId =
 export const MODULE_DIMS: Record<ModuleId, [number, number, number]> = {
   'town-gate': [11, 6, 2.6],
   'weapon-shop': [7.2, 5.3, 5.5],
+  'house-amber': [7.9, 7.063, 5.4], // 牆面深度，屋簷可通行
   'general-store': [6.6, 5, 5],
   'adventurers-guild': [7.5, 6.3, 5.8],
   'town-inn': [6.4, 7.2, 5.2],
@@ -193,6 +198,11 @@ function layoutB(): TownLayout {
   const gateHalf = (MODULE_DIMS['town-gate'][0] * S.gate) / 2 // 9.9
   const gateDepth = (MODULE_DIMS['town-gate'][2] * S.gate) / 2 // 2.34
   const plaza = { x: 0, z: -13, r: 12 }
+  const amberScale = S.building / 1.7 // 琥珀屋原檔使用遊戲世界公尺
+  const shopOffset = (MODULE_DIMS['weapon-shop'][2] * S.building - MODULE_DIMS['house-amber'][2] * amberScale) / 2
+  const weaponShop = USE_AMBER_SHOP
+    ? P('house-amber', -14.5 + shopOffset, 5, H, amberScale)
+    : P('weapon-shop', -14.5, 5, H, S.building)
 
   const towers: Tower[] = [
     { x: -W, z: FRONT, r: 2.8, h: 11.5 },
@@ -213,7 +223,9 @@ function layoutB(): TownLayout {
     { x1: -W, z1: BACK, x2: W, z2: BACK },
   ]
   const lamps: Spot[] = []
-  for (const z of [15.5, 8.5, 1.5]) for (const x of [-4.3, 4.3]) lamps.push({ x, z, rot: 0 })
+  for (const z of [15.5, 8.5]) for (const x of [-4.3, 4.3]) lamps.push({ x, z, rot: 0 })
+  // 西側燈柱退到支路旁，讓門前斜看武器店的鏡頭看得到角色和入口。
+  lamps.push({ x: -4.3, z: USE_AMBER_SHOP ? -1.2 : 1.5, rot: 0 }, { x: 4.3, z: 1.5, rot: 0 })
   for (let i = 0; i < 4; i++) {
     const a = Math.PI / 4 + (i * Math.PI) / 2
     lamps.push({ x: plaza.x + Math.sin(a) * (plaza.r + 0.6), z: plaza.z + Math.cos(a) * (plaza.r + 0.6), rot: 0 })
@@ -303,7 +315,7 @@ function layoutB(): TownLayout {
     walls,
     towers,
     shops: [
-      { id: 'weapon-shop', piece: P('weapon-shop', -14.5, 5, H, S.building) },
+      { id: 'weapon-shop', piece: weaponShop },
       { id: 'general-store', piece: P('general-store', 14.5, 5, -H, S.building) },
       { id: 'adventurers-guild', piece: P('adventurers-guild', 0, -37, 0, S.building) },
       { id: 'town-inn', piece: P('town-inn', 17, -30, 0, S.building) },

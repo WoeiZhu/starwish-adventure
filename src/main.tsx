@@ -40,7 +40,7 @@ import './menu2.css'
 import './skillbar.css'
 
 // 開發模式下把遊戲狀態掛到 window，方便在主控台檢查與自動化測試
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV || import.meta.env.MODE === 'town-test') {
   Object.assign(window, {
     __sw: { layout, shapes, worldData, frontier, waypoints, combat, cstate, sim, actions, runtime, useGame, progress, prog, items, townData, castleData, castleGear, castle, music, story, nav, travel, save, mapState, maps, townStats, castleStats, cutscene: cutsceneMod, loadUi, mapDraw, stream: { ...stream, stats: stream.streamStats } },
   })

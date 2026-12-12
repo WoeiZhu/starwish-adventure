@@ -86,7 +86,7 @@ export function CameraRig() {
   // 開發模式：自動化測試可直接設定鏡頭方向與距離
   useEffect(() => {
     const sw = (window as unknown as { __sw?: Record<string, unknown> }).__sw
-    if (import.meta.env.DEV && sw) sw.cam = st.current
+    if ((import.meta.env.DEV || import.meta.env.MODE === 'town-test') && sw) sw.cam = st.current
   }, [])
 
   // 進入遊戲時從近景拉遠到中景
@@ -113,13 +113,18 @@ export function CameraRig() {
     c.tz = runtime.player.z
     c.yaw = c.yawT = wrap(runtime.player.facing + Math.PI)
     c.eff = Math.min(c.eff, c.dist)
+    blend.current.gate = 0
+    blend.current.talk = 0
+    auto.current.manual = false
+    auto.current.still = 0
     // 換地圖後：從身後的近景、低角度開始，再慢慢拉開到目前模式（像穿過城門走進城裡）
     if (useGame.getState().phase === 'playing') {
-      c.dist = c.eff = 5
-      c.tilt = -0.25
+      const exiting = inOverworld()
+      c.dist = c.eff = exiting ? CAM_MODES[useGame.getState().camMode].def : 5
+      c.tilt = exiting ? 0 : -0.25
       c.tiltT = 0
       c.distT = CAM_MODES[useGame.getState().camMode].def
-      blend.current.arrive = 1
+      blend.current.arrive = exiting ? 0 : 1
     }
   }, [mapId])
 
@@ -328,7 +333,11 @@ export function CameraRig() {
     if (inOverworld() && TOWN_PORTAL.enabled) {
       const tr = TOWN_PORTAL.trigger
       const d = Math.hypot(runtime.player.x - tr.x, runtime.player.z - tr.z)
-      gateW = THREE.MathUtils.smoothstep(18 - d, 0, 12) * (g.camMode === 'explore' ? 0.85 : 1)
+      const towardGate = ((tr.x - runtime.player.x) * Math.sin(runtime.player.facing) +
+        (tr.z - runtime.player.z) * Math.cos(runtime.player.facing)) / Math.max(d, 0.001)
+      if (towardGate > 0.25 && !auto.current.manual) {
+        gateW = THREE.MathUtils.smoothstep(18 - d, 0, 12) * (g.camMode === 'explore' ? 0.85 : 1)
+      }
     }
     b.gate += (gateW - b.gate) * k(3)
     // 過場播放中先不讓「進城近景」衰減，播完從那個近景自然拉開
@@ -390,7 +399,10 @@ export function CameraRig() {
       if (Math.abs(kk.x) + Math.abs(kk.y) + Math.abs(kk.z) + kk.zoom < 0.002) Object.assign(kk, { x: 0, y: 0, z: 0, zoom: 0 })
     }
 
-    runtime.cam.yaw = c.yaw
+    // Movement is relative to the rendered view, including gate/talk transitions.
+    const lookX = cutscene.state === 'active' ? cineBase.x : tx
+    const lookZ = cutscene.state === 'active' ? cineBase.z : tz
+    runtime.cam.yaw = Math.atan2(camera.position.x - lookX, camera.position.z - lookZ)
     runtime.cam.dist = c.dist
     g.setZoom(c.distT > 17 ? 'far' : c.distT < 6 ? 'near' : 'mid')
   })

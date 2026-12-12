@@ -83,7 +83,7 @@ function DevHooks() {
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera)
   useEffect(() => {
-    if (!import.meta.env.DEV) return
+    if (!import.meta.env.DEV && import.meta.env.MODE !== 'town-test') return
     const sw = (window as unknown as { __sw?: Record<string, unknown> }).__sw
     if (sw) Object.assign(sw, { gl, scene, camera, vfx: skillVfxRef, vfxBus })
   }, [gl, scene, camera])
