@@ -13,6 +13,8 @@ import { WAYPOINTS } from './waypoints'
 import {
   BRIDGES,
   CAMPFIRES,
+  CAVE_WALLS,
+  MOON_CAVE,
   CASTLE_HILL,
   DRAW_LEVER,
   DRAW_NOTICE,
@@ -181,7 +183,7 @@ export const CHESTS: ChestDef[] = [
   { id: 'c_meadow', ...S(-3, 33), rot: 0 },
   { id: 'c_forest', ...S(-31, -9), rot: 1.2 },
   { id: 'c_ruins', ...S(34, -24), rot: -0.8 },
-  { id: 'c_valley', ...S(-32, -69), rot: 0.6 },
+  { id: 'c_valley', ...MOON_CAVE, rot: 0.6 },
   ...FRONTIER_CHESTS,
 ]
 // ── 怪物營地（只在村外；村子與出生點一帶是安全區） ──
@@ -199,10 +201,10 @@ export interface CampDef {
   /** 精英營地：單獨一隻比較強的怪，重生比較慢 */
   tier?: 'normal' | 'elite'
 }
-const SLIME_KINDS = [
-  { name: '草原史萊姆', color: '#7ed957' },
-  { name: '水藍史萊姆', color: '#6ec3f4' },
-  { name: '蜜桃史萊姆', color: '#ff9ec4' },
+export const SLIME_KINDS = [
+  { name: '草原史萊姆', color: '#7ed957', crest: 'sprout' as const },
+  { name: '水藍史萊姆', color: '#6ec3f4', crest: 'drop' as const },
+  { name: '蜜桃史萊姆', color: '#ff9ec4', crest: 'blossom' as const },
 ]
 const FOREST_GOBLIN = [{ name: '森林哥布林', color: '#7a9a4a' }]
 const RUINS_GOBLIN = [{ name: '石環哥布林', color: '#9a8a6a' }]
@@ -385,10 +387,13 @@ const FEATURE_CLEAR: { x: number; z: number; r: number }[] = [
   ...RIDGE_ROCKS.map((b) => ({ x: b.x, z: b.z, r: b.r + 1 })),
   { ...WINDMILL, r: 4.2 },
   { ...ELDER_TREE, r: 4.5 },
+  { ...MOON_CAVE, r: 7.5 },
+  { x: MOON_CAVE.x, z: MOON_CAVE.z + 8.5, r: 6.8 },
   ...RUIN_PIECES.map((p) => ({ x: p.x, z: p.z, r: p.len / 2 + 1.2 })),
   ...LAMPS.map((p) => ({ ...p, r: 1 })),
   ...CAMPFIRES.map((p) => ({ x: p.x, z: p.z, r: 3 })),
-  ...WAYPOINTS.map((p) => ({ x: p.x, z: p.z, r: 2.5 })),
+  // 草原苔岩周圍留出鏡頭看向角色的空間，避免樹冠遮住初次解鎖的畫面。
+  ...WAYPOINTS.map((p) => ({ x: p.x, z: p.z, r: p.id === 'wp_meadow' ? 8 : 2.5 })),
   { x: PASS_ARCH.x, z: PASS_ARCH.z, r: PASS_ARCH.span / 2 + 2 },
   ...BRIDGES.map((b) => ({ x: b.x, z: b.z, r: b.len / 2 + 2 })),
   { ...DRAW_LEVER, r: 2 },
@@ -482,6 +487,11 @@ export const COLLIDERS: Collider[] = [
   { kind: 'circle', x: MERCHANT.x, z: MERCHANT.z, r: 0.42 },
   ...RUIN_PILLARS.map((p): Collider => ({ kind: 'circle', x: p.x, z: p.z, r: 0.6 })),
   ...CHESTS.map((c): Collider => ({ kind: 'circle', x: c.x, z: c.z, r: 0.5 })),
+  ...CAVE_WALLS.map((w): Collider => ({
+    kind: 'box', soft: true, h: 4.4,
+    minX: MOON_CAVE.x + w.left, maxX: MOON_CAVE.x + w.right,
+    minZ: MOON_CAVE.z + w.back, maxZ: MOON_CAVE.z + w.front,
+  })),
   { kind: 'circle', x: STELE.x, z: STELE.z, r: 0.55 },
   ...terrainColliders(),
 ]

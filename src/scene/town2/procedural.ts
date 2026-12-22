@@ -325,7 +325,13 @@ export function propsGeometry(props: Prop[]) {
   const dark = '#7d5532'
   for (const p of props) {
     const one: THREE.BufferGeometry[] = []
-    if (p.kind === 'barrels') {
+    if (p.kind === 'sword-rack') {
+      for (const x of [-0.75, 0.75]) {
+        one.push(box(0.16, 1.48, 0.16, x, 0.74, 0, dark), box(0.28, 0.12, 0.7, x, 0.06, 0, wood))
+      }
+      one.push(box(1.6, 0.7, 0.12, 0, 0.97, 0, '#275c58'), box(1.68, 0.1, 0.22, 0, 1.37, 0, wood))
+      for (const x of [-0.4, 0.4]) one.push(box(0.32, 0.08, 0.28, x, 0.73, 0.1, '#cba35e'))
+    } else if (p.kind === 'barrels') {
       for (const [x, z, s] of [
         [0, 0, 1],
         [0.75, 0.2, 0.9],

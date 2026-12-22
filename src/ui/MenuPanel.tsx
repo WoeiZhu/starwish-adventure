@@ -85,6 +85,27 @@ function Squad({ onChange }: { onChange: () => void }) {
   )
 }
 
+function KnightWardrobe() {
+  const hero = useGame(s => s.hero)
+  const change = useGame(s => s.setKnightLook)
+  if (hero.classId !== 'knight') return null
+  return (
+    <section className="knight-wardrobe" aria-label="騎士外觀">
+      <h3>騎士外觀</h3>
+      <label>服裝配色
+        <select value={hero.knightOutfit ?? 'original'} onChange={e => change({ knightOutfit: e.target.value === 'jade' ? 'jade' : 'original' })}>
+          <option value="original">藏青</option><option value="jade">翡翠</option>
+        </select>
+      </label>
+      <label>髮型
+        <select value={hero.knightPonytail ? 'ponytail' : 'short'} onChange={e => change({ knightPonytail: e.target.value === 'ponytail' })}>
+          <option value="short">短髮</option><option value="ponytail">栗棕束髮</option>
+        </select>
+      </label>
+    </section>
+  )
+}
+
 function PartyTab({ classId, onChange }: { classId: ClassId; onChange: () => void }) {
   const c = CLASSES[classId]
   const m = progress.members[classId]
@@ -101,6 +122,7 @@ function PartyTab({ classId, onChange }: { classId: ClassId; onChange: () => voi
   ]
   return (
     <div className="menu-body party-wrap">
+      {classId === 'knight' && <KnightWardrobe />}
       <Squad onChange={onChange} />
       <div className="party-cols">
       <div className="menu-col">

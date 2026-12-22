@@ -71,6 +71,7 @@ function Ally({ classId }: { classId: ClassId }) {
     group.current.rotation.y = u.facing
     motion.current.speed = u.alive ? u.speed : 0
     motion.current.attack = u.attackAnim
+    motion.current.hitFlash = u.alive ? u.hitFlash : 0
     motion.current.attackTime = Math.min(0.9, u.interval * 0.95)
     motion.current.actionClip = u.actionClip
     motion.current.actionSeq = u.actionSeq

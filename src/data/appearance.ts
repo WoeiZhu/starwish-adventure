@@ -3,6 +3,7 @@ import { CLASSES, type ArmPose, type ClassId, type WeaponKind } from './classes'
 import { CLASS_WEAPONS, SHIELD_URLS, type ClipEquipment } from './weaponModels'
 
 export type Gender = 'boy' | 'girl'
+export type KnightOutfit = 'original' | 'jade'
 export type Headgear = 'none' | 'witchHat' | 'featherBand' | 'halo' | 'flower'
 
 export interface Appearance {

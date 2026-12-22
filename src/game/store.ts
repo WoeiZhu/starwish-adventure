@@ -1,26 +1,19 @@
 // 遊戲規則層狀態（低頻變動）：角色資料、暫停、選單、對話、存檔。
 import { create } from 'zustand'
 import { CLASSES, type ClassId } from '../data/classes'
-import type { Gender } from '../data/appearance'
 import type { MapId } from '../data/town'
 import { SPAWN, type RegionId } from '../data/world'
 import { initCombat } from './combat/state'
 import { refreshFrontier } from './frontier'
 import { resetProgress } from './progress'
 import { resetRuntime, runtime } from './runtime'
-import { applySave, clearSave, firstFreeSlot, getActiveSlot, listSaves, readSave, setActiveSlot, writeSave } from './save'
+import { applySave, clearSave, firstFreeSlot, getActiveSlot, listSaves, readSave, setActiveSlot, writeSave, type SaveProfile as Profile } from './save'
 import { arriveFromSave, resetMap, travel } from './travel'
 import { isTouch } from '../systems/mobile'
 import { mapState } from '../world/maps'
 import { primeStream } from '../world/stream'
 
 const PROFILE_KEY = 'starwish.profile.v1'
-
-interface Profile {
-  name: string
-  gender: Gender
-  classId: ClassId
-}
 
 function loadProfile(): Profile {
   const fallback: Profile = { name: '小星', gender: 'girl', classId: 'archer' }
@@ -126,6 +119,7 @@ interface GameState {
   tick: number
   /** 裝備變更時遞增，讓角色模型重新套用武器外觀 */
   gearVersion: number
+  setKnightLook: (look: Pick<Profile, 'knightOutfit' | 'knightPonytail'>) => void
   /** 標題畫面選到的角色（最後一次玩的）；沒有存檔是 null */
   save: SaveSummary | null
   /** 所有角色的存檔摘要（最近玩的排最前面） */
@@ -157,7 +151,7 @@ interface GameState {
   deleteSlot: (slot: number) => void
   /** 創新人物：回傳可用的空欄位（全滿是 null），並把預覽換成預設的新角色 */
   newSlot: () => number | null
-  saveGame: () => void
+  saveGame: () => boolean
   backToTitle: () => void
   togglePause: () => void
   openMenu: (tab: MenuTab) => void
@@ -198,7 +192,7 @@ const pickSummary = (list: SaveSummary[]) => list.find((x) => x.slot === getActi
 let toastSeq = 0
 // 有存檔就以最後一次玩的角色為預設（標題畫面的人物預覽、職業都跟著它）
 const initialSave = readSave()
-const initialProfile: Profile = initialSave ? { name: initialSave.profile.name, gender: initialSave.profile.gender, classId: initialSave.profile.classId } : loadProfile()
+const initialProfile: Profile = initialSave?.profile ?? loadProfile()
 // 標題畫面也要顯示人物與史萊姆，所以啟動時先建立一次戰鬥單位
 initCombat(initialProfile.name, initialProfile.classId)
 
@@ -263,11 +257,17 @@ export const useGame = create<GameState>()((set, get) => ({
     saveProfile(next)
     set({ hero: next })
   },
+  setKnightLook: (look) => {
+    const s = get()
+    if (s.phase !== 'playing' || s.hero.classId !== 'knight') return
+    set({ hero: { ...s.hero, ...look } })
+    if (!get().saveGame()) get().showToast('已套用外觀，裝置未能儲存進度')
+  },
   /** 開始新冒險：清空成長資料（會覆蓋舊存檔） */
   startGame: (slot) => {
     if (slot) setActiveSlot(slot)
     const h = get().hero
-    const hero = { ...h, name: h.name.trim() || '小星' }
+    const hero = { name: h.name.trim() || '小星', classId: h.classId, gender: h.gender }
     saveProfile(hero)
     resetProgress()
     resetRuntime()
@@ -323,11 +323,13 @@ export const useGame = create<GameState>()((set, get) => ({
   },
   saveGame: () => {
     const s = get()
-    if (s.phase !== 'playing') return
+    if (s.phase !== 'playing') return false
     if (writeSave(s.hero, runtime.player, mapState.id, travel.returnPortal)) {
       const list = readSummaries()
       set({ save: pickSummary(list), saves: list, slot: getActiveSlot() })
+      return true
     }
+    return false
   },
   selectSlot: (slot) => {
     const d = readSave(slot)
@@ -350,6 +352,9 @@ export const useGame = create<GameState>()((set, get) => ({
     if (cur) {
       saveProfile(cur.profile)
       set({ hero: cur.profile })
+    } else {
+      const { name, gender, classId } = get().hero
+      set({ hero: { name, gender, classId } })
     }
   },
   newSlot: () => {

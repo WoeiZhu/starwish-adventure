@@ -62,6 +62,12 @@ const COMPANION_WEAPONS: WeaponModel[] = EXPANSION.items.flatMap((item) => {
   }]
 })
 
+const townSword = (id: string, label: string, tier: 1 | 2): WeaponModel => ({
+  id, label, tier, family: 'sword', classId: 'knight',
+  url: web('/models/starwish-town-ai3d-v3/' + id + '.glb'),
+})
+export const DISPLAY_SWORDS = [townSword('sword-dawn', '曙光', 1), townSword('sword-aurora', '極光', 2)]
+
 /** 各職業的武器，依階級排序（索引 0 = 第 1 階） */
 export const CLASS_WEAPONS = {
   ...Object.fromEntries(CLASS_IDS.map((c) => [c, WEAPON_MODELS.filter((w) => w.classId === c).sort((a, b) => a.tier - b.tier)])),
@@ -85,7 +91,8 @@ export const TIER_MIN_LEVEL = [1, 12, 24] as const
 /** 角色手上的武器模型：武器店買的照商品；掉落的武器照等級；沒裝備用第 1 階 */
 export function weaponModelFor(classId: ClassId, item?: { model?: string; level: number }): WeaponModel {
   const list = CLASS_WEAPONS[classId]
-  return list.find((w) => w.id === item?.model) ?? list[tierForLevel(item?.level ?? 1) - 1]
+  const special = classId === 'knight' ? DISPLAY_SWORDS.find(w => w.id === item?.model) : undefined
+  return special ?? list.find(w => w.id === item?.model) ?? list[tierForLevel(item?.level ?? 1) - 1]
 }
 
 /** 騎士盾牌依身上防具的等級換階 */

@@ -11,8 +11,8 @@
 import * as THREE from 'three'
 import { REGION_IDS, REGIONS, type RegionId } from '../data/regions'
 import { CORE_BOX, edgeDist, regionAtStrict } from '../data/regionShapes'
-import { ENTRANCES, FRONTIER_GATES, RIVER_SPAN, distToRiver, distToTown, mulberry32, riverZ, seaDist, type Boulder } from '../data/terrain'
-import { GROVE, distToAnyRoad, inFeature, reservedBy, type ReserveMargins, type TreeDef, type Tuft, type Vec2 } from '../data/world'
+import { BRIDGES, ENTRANCES, FRONTIER_GATES, MOON_CAVE, RIVER_SPAN, WINDMILL, distToRiver, distToTown, mulberry32, riverZ, seaDist, type Boulder } from '../data/terrain'
+import { GROVE, RUINS, SPRING, distToAnyRoad, inFeature, reservedBy, type ReserveMargins, type TreeDef, type Tuft, type Vec2 } from '../data/world'
 import { GENERATOR_VERSION, STREAM, chunkSeed } from './config'
 
 export interface FloraChunk {
@@ -239,14 +239,29 @@ const fernsOf = (cx: number, cz: number) =>
   scatterKind<Tuft>(cx, cz, 'ferns', (x, z, rnd) => ({ x, z, s: 0.7 + rnd() * 0.7, rot: rnd() * Math.PI * 2, color: pick(FERN_COLORS, rnd) }))
 
 // ── 草與花：草的顏色依所在區域的色相、亮度範圍，用位置雜湊決定（同一個位置永遠同一個顏色） ──
+const outsideRing = ({ x, z }: Vec2) => (x-RUINS.x)**2 + (z-RUINS.z)**2 > (RUINS.r+1.72)**2
 const grassOf = (cx: number, cz: number) =>
   scatterKind<Tuft>(cx, cz, 'grass', (x, z, rnd, id) => {
     const p = REGIONS[id].palette
     color.setHSL(p.grassHue[0] + (p.grassHue[1] - p.grassHue[0]) * hash01(x, z), 0.45 + 0.2 * hash01(z, x), p.grassLight[0] + (p.grassLight[1] - p.grassLight[0]) * hash01(x + 3, z))
     return { x, z, s: 0.7 + rnd() * 0.8, rot: rnd() * Math.PI, color: '#' + color.getHexString() }
+  }).filter(({ x, z }) => {
+    // 在生成後過濾，保留原本的亂數序列。
+    if (!outsideRing({ x, z })) return false
+    for (const b of BRIDGES) {
+      const ax = x - b.x, az = z - b.z
+      if (Math.abs(ax) > 4 || Math.abs(az) > 4) continue
+      const sin = Math.sin(b.rot), cos = Math.cos(b.rot)
+      if (Math.abs(ax * cos - az * sin) < b.hw + 0.31 && Math.abs(ax * sin + az * cos) < b.len / 2 + 0.1) return false
+    }
+    const dx = x - WINDMILL.x, dz = z - WINDMILL.z
+    if (dx * dx + dz * dz > 16) return true
+    const c = Math.cos(WINDMILL.rot), s = Math.sin(WINDMILL.rot)
+    return dx * s + dz * c < 1.3 || Math.abs(dx * c - dz * s) > 0.9
   })
 const flowersOf = (cx: number, cz: number) =>
   scatterKind<Tuft>(cx, cz, 'flowers', (x, z, rnd, id) => ({ x, z, s: 0.8 + rnd() * 0.5, rot: 0, color: pick(REGIONS[id].flora.petals, rnd) }))
+    .filter(outsideRing)
 
 // ── 世界外的邊界森林與山壁：沿外輪廓的一條帶，用抖動格點取樣 ──
 /** 區塊內的抖動格點（每格一個隨機位置，格子比需要的多一點，依比例隨機保留），density 為每 100 m² 的數量 */
@@ -299,13 +314,20 @@ function cliffsOf(cx: number, cz: number): Boulder[] {
   return out
 }
 
+// 草花可以穿過地標的保留區，只清除月泉水面、洞內石板與入口步道上的小物。
+function outsideLandmarkFloor(p: Vec2) {
+  if ((p.x - SPRING.x) ** 2 + (p.z - SPRING.z) ** 2 < (SPRING.r + 1.3) ** 2) return false
+  const x = Math.abs(p.x - MOON_CAVE.x), z = p.z - MOON_CAVE.z
+  return z < -3 || z > 7.9 || x > (z < 4.6 ? 3.8 : 2.1)
+}
+
 /** 一個區塊的全部裝飾（純函式：同樣的區塊座標永遠得到同樣的結果；樹與星晶的陣列是複本，呼叫端可以隨意改） */
 export function generateFlora(cx: number, cz: number): FloraChunk {
   return {
     trees: treesOf(cx, cz).slice(),
     rocks: rocksOf(cx, cz),
-    grass: grassOf(cx, cz),
-    flowers: flowersOf(cx, cz),
+    grass: grassOf(cx, cz).filter(outsideLandmarkFloor),
+    flowers: flowersOf(cx, cz).filter(outsideLandmarkFloor),
     ferns: fernsOf(cx, cz),
     crystals: crystalsOf(cx, cz).slice(),
     shrooms: shroomsOf(cx, cz),

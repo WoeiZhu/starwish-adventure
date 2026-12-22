@@ -2,7 +2,7 @@
 import { CASTLE_BOSSES, CASTLE_PORTAL, CASTLE_SPAWN } from '../data/castle'
 import { isUniqueId } from '../data/castleGear'
 import { CLASSES, CLASS_ORDER, HERO_CLASSES, MAX_ACTIVE, MAX_LEVEL, type ClassId } from '../data/classes'
-import type { Gender } from '../data/appearance'
+import type { Gender, KnightOutfit } from '../data/appearance'
 import { QUALITIES, SLOTS, type Item } from '../data/items'
 import { BRIDGES } from '../data/terrain'
 import { TOWN_BOUNDS, TOWN_ID, TOWN_PORTAL, TOWN_SPAWN, type MapId } from '../data/town'
@@ -51,6 +51,8 @@ export interface SaveProfile {
   name: string
   gender: Gender
   classId: ClassId
+  knightOutfit?: KnightOutfit
+  knightPonytail?: boolean
 }
 
 export interface SaveData {
@@ -254,6 +256,8 @@ export function readSave(slot = activeSlot): SaveData | null {
         name: String(d.profile.name ?? '小星').slice(0, 8) || '小星',
         gender: d.profile.gender === 'boy' ? 'boy' : 'girl',
         classId: d.profile.classId,
+        knightOutfit: heroClass === 'knight' && d.profile.knightOutfit === 'jade' ? 'jade' : undefined,
+        knightPonytail: heroClass === 'knight' && d.profile.knightPonytail === true || undefined,
       },
       pos,
       mapId,

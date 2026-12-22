@@ -40,6 +40,8 @@ export function Player() {
   const gender = useGame((s) => s.hero.gender)
   const classId = useGame((s) => s.hero.classId)
   const gearVersion = useGame((s) => s.gearVersion)
+  const knightOutfit = useGame((s) => s.hero.knightOutfit === 'jade' ? 'jade' : undefined)
+  const knightPonytail = useGame((s) => s.hero.classId === 'knight' && s.hero.knightPonytail)
   // 武器外觀跟著裝備品質變色（gearVersion 在換裝時遞增）
   const appearance = useMemo(
     () => buildAppearance(gender, classId, gearLook(classId)),
@@ -59,6 +61,7 @@ export function Player() {
       p.facing = 0.2 + Math.sin(state.clock.elapsedTime * 0.7) * 0.55
       motion.current.speed = 0
       motion.current.attack = 0
+      motion.current.hitFlash = 0
       group.current.position.set(p.x, 0, p.z)
       group.current.rotation.y = p.facing
       body.current.rotation.x = 0
@@ -190,6 +193,7 @@ export function Player() {
     p.speed = actual
     motion.current.speed += (Math.min(actual, RUN_SPEED) - motion.current.speed) * (1 - Math.exp(-dt * 14))
     motion.current.attack = h.attackAnim
+    motion.current.hitFlash = h.alive && dodge.time <= 0 ? h.hitFlash : 0
 
     // 自動移動被擋住太久就放棄，避免原地踏步
     if (following && actual < want * 0.3) {
@@ -220,7 +224,7 @@ export function Player() {
   return (
     <group ref={group} position={[SPAWN.x, 0, SPAWN.z]}>
       <group ref={body}>
-        <CharacterModel appearance={appearance} motion={motion} />
+        <CharacterModel appearance={appearance} motion={motion} knightOutfit={classId === 'knight' ? knightOutfit : undefined} knightPonytail={knightPonytail} />
       </group>
     </group>
   )

@@ -135,7 +135,7 @@ export interface Field {
   crop: 'wheat' | 'veg' | 'flower'
 }
 export interface Prop {
-  kind: 'barrels' | 'crates' | 'cart' | 'well' | 'hedge'
+  kind: 'sword-rack' | 'barrels' | 'crates' | 'cart' | 'well' | 'hedge'
   x: number
   z: number
   rot: number
@@ -345,7 +345,7 @@ function layoutB(): TownLayout {
       { kind: 'crates', x: 7, z: 16.6, rot: -0.4 },
       { kind: 'cart', x: -6.4, z: -2.2, rot: 0.6 },
       { kind: 'crates', x: 6.4, z: -1.6, rot: 0.2 },
-      { kind: 'barrels', x: -8.6, z: 2.2, rot: 1.2 },
+      { kind: USE_AMBER_SHOP ? 'sword-rack' : 'barrels', x: -8.6, z: 2.2, rot: USE_AMBER_SHOP ? H : 1.2 },
       { kind: 'well', x: -22.5, z: -14.5, rot: 0 },
       { kind: 'barrels', x: 12.2, z: -24, rot: 0.8 },
       { kind: 'crates', x: -9.6, z: -34, rot: 0.5 },

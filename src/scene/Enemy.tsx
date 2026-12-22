@@ -14,9 +14,11 @@ import type { Unit } from '../game/combat/types'
 import { runtime } from '../game/runtime'
 import { useGame } from '../game/store'
 import { ModelBoundary } from './characters/CharacterModel'
-import { addPose, crossFade, useClipModel } from './characters/clipModel'
+import { addPose, crossFade, restorePose, useClipModel } from './characters/clipModel'
 import { tintMaterialColor } from './enemyTint'
 import { Slime } from './Slime'
+import { createCrest, meadowVariant } from './slimeCrests'
+import { goblinClearance, mountGoblinKit } from './goblinKits'
 
 export type Kind = 'slime' | 'goblin' | 'guardian' | 'wolf' | 'mushroom' | 'crystal' | 'stag' | 'boar' | 'bat' | 'lizard' | 'crab'
 
@@ -269,7 +271,8 @@ export function levelFactor(u: Unit, kind: Kind) {
 export function enemyBarTop(u: Unit) {
   const kind = kindOf(u)
   const c = CONFIG[kind]
-  return c.height * levelFactor(u, kind) + c.barGap
+  const crestHeight = kind === 'goblin' ? goblinClearance(u) : meadowVariant(u) ? 0.36 : 0
+  return (c.height + crestHeight) * levelFactor(u, kind) + c.barGap
 }
 
 // ── 王冠：史萊姆王（大王冠）與史萊姆王子（小王冠），掛在史萊姆會跳動的節點上，跟著一起彈 ──
@@ -323,6 +326,7 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
     atk: 0,
     hit: 0,
     side: 1,
+    punchApplied: false,
     prevAtk: 0,
     prevSquash: 0,
     prevSeq: 0,
@@ -336,8 +340,18 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
     }
   }, [m, cfg])
 
-  // 史萊姆：在會跳動的節點上掛王冠（精英小、Boss 大），每幀依階級顯示
-  const crowns = useRef<{ king: THREE.Group; prince: THREE.Group } | null>(null)
+  const kit = useRef<ReturnType<typeof mountGoblinKit>>(undefined)
+  useEffect(() => {
+    if (kind !== 'goblin') return
+    kit.current = mountGoblinKit(m)
+    return () => {
+      kit.current?.remove()
+      kit.current = undefined
+    }
+  }, [m, kind])
+
+  // 王冠與草原造型共用跳動節點，顯示槽位換怪時重新選擇。
+  const headwear = useRef<{ king: THREE.Group; prince: THREE.Group; crest: THREE.Mesh } | null>(null)
   useEffect(() => {
     if (kind !== 'slime') return
     const motion = m.scene.getObjectByName('SlimeMotion')
@@ -360,11 +374,16 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
     }
     const king = place(makeCrown(5), 0.2)
     const prince = place(makeCrown(4), 0.14)
-    crowns.current = { king, prince }
+    const crest = createCrest()
+    crest.scale.setScalar(w)
+    crest.position.set(cx, top - w * 0.04, cz)
+    motion.add(crest)
+    headwear.current = { king, prince, crest }
     return () => {
       king.removeFromParent()
       prince.removeFromParent()
-      crowns.current = null
+      crest.removeFromParent()
+      headwear.current = null
     }
   }, [m, kind])
 
@@ -399,6 +418,13 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
     const u = enemyAt(slot)
     const s = st.current
     const dt = animDt(Math.min(dtRaw, 0.05)) // 頓幀時動作一起停住
+    // Idle 的胸椎和前臂有固定軌道，mixer 不一定重寫。換拳、收拳或換怪前先撤掉上一幀的偏移。
+    if (s.punchApplied) {
+      restorePose(m.bones.Spine02)
+      restorePose(s.side > 0 ? m.bones.RightArm : m.bones.LeftArm)
+      restorePose(s.side > 0 ? m.bones.RightForeArm : m.bones.LeftForeArm)
+      s.punchApplied = false
+    }
     if (!u) {
       root.current.visible = false
       return
@@ -441,9 +467,14 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
     root.current.position.set(u.x, 0, u.z)
     root.current.rotation.y = u.facing
     root.current.scale.setScalar(s.shown * levelFactor(u, kind))
-    if (crowns.current) {
-      crowns.current.king.visible = u.tier === 'boss'
-      crowns.current.prince.visible = u.tier === 'elite'
+    kit.current?.update(u)
+    const variant = kind === 'slime' ? meadowVariant(u) : undefined
+    if (headwear.current) {
+      const { king, prince, crest } = headwear.current
+      king.visible = u.tier === 'boss'
+      prince.visible = u.tier === 'elite'
+      crest.visible = !!variant
+      if (variant) crest.geometry = variant.geometry
     }
 
     if (alive) {
@@ -505,6 +536,7 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
         addPose(m.bones[arm], -1.6 * swing, 0, 0)
         addPose(m.bones[fore], -0.3 * swing, 0, 0)
         addPose(m.bones.Spine02, 0.15 * swing, 0.5 * swing * s.side, 0)
+        s.punchApplied = true
         lunge = 0.3 * swing
       }
     }
@@ -519,6 +551,10 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
     if (castleBoss) _tint.set(u.color)
     const emissive = flashing ? WHITE : u.enraged ? RAGE : castleBoss ? _tint : BLACK
     const intensity = flashing ? flashGlow(u.hitFlash) : u.enraged ? 0.35 : castleBoss ? 0.07 + Math.sin(performance.now() / 600) * 0.03 : 0
+    if (kit.current) {
+      kit.current.material.emissive.copy(emissive)
+      kit.current.material.emissiveIntensity = intensity
+    }
     const tintKey = u.color + u.tier + (u.castle ?? '')
     const retint = s.color !== tintKey
     if (retint) s.color = tintKey
@@ -526,7 +562,8 @@ function EnemyView({ slot, kind }: { slot: number; kind: Kind }) {
       mat.emissive.copy(emissive)
       mat.emissiveIntensity = intensity
       if (!retint) return
-      if (cfg.tint) mat.color.copy(WHITE).lerp(new THREE.Color(u.color), TINT_AMOUNT[u.tier])
+      if (variant) mat.color.copy(variant.tint)
+      else if (cfg.tint) mat.color.copy(WHITE).lerp(new THREE.Color(u.color), TINT_AMOUNT[u.tier])
       else if (castleBoss) mat.color.copy(base[i]).lerp(new THREE.Color(u.color), 0.22)
       else tintMaterialColor(base[i], u.color, u.tier, mat.color)
     })

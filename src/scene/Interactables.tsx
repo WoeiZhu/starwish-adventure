@@ -17,6 +17,9 @@ import { findPath } from '../systems/pathfinding'
 import { inOverworld } from '../world/maps'
 import { isLoaded } from '../world/stream'
 import { CharacterModel } from './characters/CharacterModel'
+import { buildBridgeControls } from './bridgeModel'
+import { altarBase, sealLight } from './ruinModel'
+import { SpringShard } from './Spring'
 import { ChestModel, type ChestState } from './ChestModel'
 import { LoadBoundary } from './ErrorBoundary'
 import { prepareProp, withMeshopt } from './gltf'
@@ -68,22 +71,26 @@ function Chest() {
   )
 }
 
+const altarGeometry = altarBase()
+const seals = sealLight()
 function Altar({ active }: { active: boolean }) {
   const gem = useRef<THREE.Mesh>(null!)
+  const light = useRef<THREE.MeshBasicMaterial>(null)
   useFrame((state) => {
     gem.current.position.y = 1.35 + Math.sin(state.clock.elapsedTime * 2) * 0.08
     gem.current.rotation.y = state.clock.elapsedTime
+    if (light.current) light.current.opacity = 0.64 + Math.sin(state.clock.elapsedTime * 3) * 0.28
   })
   return (
     <group>
-      <mesh position={[0, 0.2, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[1, 1.15, 0.4, 8]} />
-        <meshLambertMaterial color="#b9b2a6" flatShading />
+      <mesh name="ruin-altar" geometry={altarGeometry} castShadow receiveShadow>
+        <meshLambertMaterial vertexColors />
       </mesh>
-      <mesh position={[0, 0.65, 0]} castShadow>
-        <cylinderGeometry args={[0.45, 0.6, 0.5, 8]} />
-        <meshLambertMaterial color="#a39c90" flatShading />
-      </mesh>
+      {active && (
+        <mesh name="ruin-seals" geometry={seals} raycast={() => {}}>
+          <meshBasicMaterial ref={light} vertexColors transparent blending={THREE.AdditiveBlending} depthWrite={false} />
+        </mesh>
+      )}
       <mesh ref={gem} position={[0, 1.35, 0]}>
         <octahedronGeometry args={[0.28, 0]} />
         <meshToonMaterial
@@ -194,42 +201,8 @@ function GroveCore({ active }: { active: boolean }) {
   )
 }
 
-/** 月泉中央：任務進行中浮現一枚月形光球 */
-function SpringOrb({ active }: { active: boolean }) {
-  const orb = useRef<THREE.Mesh>(null!)
-  useFrame((state) => {
-    orb.current.visible = active
-    orb.current.position.y = 1.1 + Math.sin(state.clock.elapsedTime * 2) * 0.1
-  })
-  return (
-    <mesh ref={orb} position={[0, 1.1, 0]}>
-      <sphereGeometry args={[0.3, 16, 12]} />
-      <meshBasicMaterial color="#e8f6ff" />
-    </mesh>
-  )
-}
-
-/** 吊橋絞盤：木架上一個可以轉的輪子 */
-function Lever() {
-  return (
-    <group>
-      {[-0.4, 0.4].map((x) => (
-        <mesh key={x} position={[x, 0.55, 0]} castShadow>
-          <boxGeometry args={[0.14, 1.1, 0.14]} />
-          <meshLambertMaterial color="#7d5532" />
-        </mesh>
-      ))}
-      <mesh position={[0, 0.85, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-        <cylinderGeometry args={[0.16, 0.16, 0.95, 10]} />
-        <meshLambertMaterial color="#a8743f" />
-      </mesh>
-      <mesh position={[0.52, 0.85, 0]} rotation={[0, Math.PI / 2, 0]}>
-        <torusGeometry args={[0.32, 0.05, 6, 14]} />
-        <meshLambertMaterial color="#5d5a63" />
-      </mesh>
-    </group>
-  )
-}
+const controls = buildBridgeControls()
+const controlMaterial = new THREE.MeshLambertMaterial({ vertexColors: true })
 
 /** 告示牌 */
 function Notice() {
@@ -314,7 +287,7 @@ function PotionCrate() {
 /** 有擺藥水箱的商人：村子的商人、城裡的雜貨商人 */
 const POTION_SELLERS = new Set(['merchant', 'town-npc-general-vendor'])
 
-const MARKER_Y: Partial<Record<Interactable['kind'], number>> = { altar: 2.2, stele: 2.7, grove: 3.2, spring: 1.9, lever: 1.6, notice: 1.8 }
+const MARKER_Y: Partial<Record<Interactable['kind'], number>> = { altar: 2.2, stele: 2.7, grove: 3.2, spring: 2.08, lever: 1.6, notice: 1.8 }
 
 function Item({ it }: { it: Interactable }) {
   const root = useRef<THREE.Group>(null!)
@@ -364,9 +337,9 @@ function Item({ it }: { it: Interactable }) {
         {it.kind === 'altar' && <Altar active={it.marker} />}
         {it.kind === 'stele' && <Stele active={it.marker} />}
         {it.kind === 'grove' && <GroveCore active={it.marker} />}
-        {it.kind === 'spring' && <SpringOrb active={it.marker} />}
-        {it.kind === 'lever' && <Lever />}
-        {it.kind === 'notice' && <Notice />}
+        {it.kind === 'spring' && it.marker && <SpringShard />}
+        {it.kind === 'lever' && <mesh geometry={controls.lever} material={controlMaterial} castShadow />}
+        {it.kind === 'notice' && (it.id === 'notice' ? <mesh geometry={controls.notice} material={controlMaterial} castShadow /> : <Notice />)}
         {it.kind === 'door' && <DoorMat />}
         {it.kind === 'portal' && <CastlePortal />}
       </group>

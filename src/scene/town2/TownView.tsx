@@ -11,8 +11,21 @@ import { buildAppearance, modelUrl } from '../../data/appearance'
 import { MODULE_DIMS, WORLD_SCALE, blockersOf, type ModuleId, type Piece, type TownLayout } from '../../data/townLayout'
 import { runtime } from '../../game/runtime'
 import { CharacterModel } from '../characters/CharacterModel'
+import { TownLife } from './TownLife'
 import { useGateFade, withMeshopt } from '../gltf'
 import type { GateVolume } from '../../data/town'
+
+import { DISPLAY_SWORDS } from '../../data/weaponModels'
+
+function DisplaySwords() {
+  const models = useLoader(GLTFLoader, DISPLAY_SWORDS.map(sword => sword.url), withMeshopt)
+  const clones = useMemo(() => models.map(model => model.scene.clone(true)), [models])
+  return <group name="ShopDisplaySwords">{clones.map((model, i) => (
+    <group key={DISPLAY_SWORDS[i].id} position={[i === 0 ? -0.4 : 0.4, 0.67, 0.15]}>
+      <primitive object={model} />
+    </group>
+  ))}</group>
+}
 
 const NO_MATS: THREE.Material[] = []
 const NO_VOLUME: GateVolume = { minX: 0, maxX: 0, minZ: 0, maxZ: 0, maxY: 0 }
@@ -684,6 +697,7 @@ export function TownView({ layout: L, mode, quality, showSurroundings = true, on
         <Single key={s.id} piece={s.piece} m={modules[s.piece.asset]} lodDist={shell ? 0 : 55} shadows={shadows} fade={shell ? null : fade} fadeKey={s.id} />
       ))}
       {L.fountain && <Single piece={L.fountain} m={modules['star-fountain']} lodDist={999} shadows={shadows} fade={null} fadeKey="fountain" />}
+      {!shell && L.id === 'B' && L.fountain && <TownLife fountain={L.fountain} saver={!shadows} />}
       {L.houses.map((h, i) => (
         <HouseMesh key={i} h={h} i={i} shadows={shadows} fade={shell ? null : fade} />
       ))}
@@ -696,6 +710,9 @@ export function TownView({ layout: L, mode, quality, showSurroundings = true, on
       <Static geo={geos.fences} shadows={shadows} />
       <Static geo={geos.fields} />
       <Static geo={geos.arch} shadows={shadows} />
+      {!shell && L.props.filter(p => p.kind === 'sword-rack').map(p => (
+        <group key={p.x} position={[p.x, 0, p.z]} rotation={[0, p.rot, 0]}><DisplaySwords /></group>
+      ))}
       <Static geo={geos.props} shadows={shadows} />
       {geos.bunting && (
         <mesh geometry={geos.bunting}>

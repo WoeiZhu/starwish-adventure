@@ -3,7 +3,7 @@
 import { CASTLE_NAME, CASTLE_PORTAL, CASTLE_STELE } from '../data/castle'
 import { CLASSES, type ClassId } from '../data/classes'
 import { QUALITIES, describeStats, itemScore, makeItem, type Quality } from '../data/items'
-import { CLASS_WEAPONS, TIER_MIN_LEVEL, type WeaponModel } from '../data/weaponModels'
+import { CLASS_WEAPONS, DISPLAY_SWORDS, TIER_MIN_LEVEL, type WeaponModel } from '../data/weaponModels'
 import { DRAW_LEVER, DRAW_NOTICE, FRONTIER_GATES, gateNotice } from '../data/terrain'
 import { TOWN_BUILDING_NAME, TOWN_DOORS, TOWN_NAME, TOWN_NPCS, type TownBuildingId, type TownNpcRole } from '../data/town'
 import { REGIONS } from '../data/regions'
@@ -130,7 +130,8 @@ function weaponShop(speaker: string) {
 function weaponShopFor(speaker: string, classId: ClassId) {
   const lv = progress.members[classId].level
   const cur = equippedItem(classId, 'weapon')
-  const choices = CLASS_WEAPONS[classId].map((w): Choice => {
+  const stock = classId === 'knight' ? [...CLASS_WEAPONS.knight, ...DISPLAY_SWORDS] : CLASS_WEAPONS[classId]
+  const choices = stock.map((w): Choice => {
     const { item, price } = shopWeapon(classId, w)
     const need = TIER_MIN_LEVEL[w.tier - 1]
     return {
@@ -228,8 +229,9 @@ export function interactables(): Interactable[] {
     // 第二章：月光山谷的三個調查點
     { id: 'stele', kind: 'stele', ...STELE, facing: 0.2, name: '月光石碑', verb: '調查', marker: s.step === 'c2_scout' },
     { id: 'grove', kind: 'grove', x: GROVE.x, z: GROVE.z, facing: 0, name: '星晶簇', verb: '調查', marker: s.step === 'c2_crystal' && !tagAlive('ev_grove') },
-    { id: 'spring', kind: 'spring', x: SPRING.x, z: SPRING.z, facing: 0, name: '月泉', verb: '調查', marker: s.step === 'c2_boss' && !tagAlive('boss2') },
   ]
+  // 靈鹿戰中無法再次放入碎片，隱藏無效的調查按鈕，留出躲避空間。
+  if (!tagAlive('boss2')) list.push({ id: 'spring', kind: 'spring', x: SPRING.x, z: SPRING.z, facing: 0, name: '月泉', verb: '調查', marker: s.step === 'c2_boss' })
   // 霧隱古堡的傳送門：第一章完成後出現在村子裡
   if (castleUnlocked()) list.push({ id: 'castle-portal', kind: 'portal', x: CASTLE_PORTAL.x, z: CASTLE_PORTAL.z, facing: CASTLE_PORTAL.facing, name: `${CASTLE_NAME}傳送門`, verb: '調查', marker: false })
   // 待招募的夥伴：教學任務完成後才會出現在事件地點

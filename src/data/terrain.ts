@@ -186,6 +186,20 @@ export const DRAW_NOTICE: P2 = (() => {
 export const WINDMILL = { ...S(32.5, 16.5), rot: -0.9 }
 /** 迷霧森林深處的古老巨木 */
 export const ELDER_TREE = S(-32, -18.5)
+/** 月晶洞窟以原山谷寶箱為原點，朝 +Z 開口。三片岩壁也供碰撞與視線檢查使用。 */
+export const MOON_CAVE = S(-32, -69)
+export const CAVE_WALLS = [
+  { id: 'west', left: -5.6, right: -2.7, back: -2.5, front: 3.3 },
+  { id: 'east', left: 2.7, right: 5.6, back: -2.5, front: 3.3 },
+  { id: 'north', left: -5.6, right: 5.6, back: -4.6, front: -2.5 },
+] as const
+/** 沉浸模式可仰視的高地標，focusY 是前景樹木淡出檢查的高度。 */
+export const TALL_LANDMARKS = [
+  { ...WINDMILL, focusY: 5.72 },
+  { ...ELDER_TREE, focusY: 6.6 },
+  { ...MOON_CAVE, focusY: 4.3 },
+]
+export const LOOK_UP_RANGE = 28
 /** 古代石環一帶散落的斷牆與倒下的石柱 */
 export interface RuinPiece {
   x: number

@@ -3,72 +3,91 @@
 // 所有區塊共用的幾何體與材質放在模組層，永遠不會被丟棄。
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
-import { RIVER, groundHeight, type Boulder } from '../data/terrain'
+import { LOOK_UP_RANGE, RIVER, TALL_LANDMARKS, groundHeight, type Boulder } from '../data/terrain'
 import { ROADS, type TreeDef, type Tuft } from '../data/world'
+import { regionAtStrict } from '../data/regionShapes'
 import { runtime } from '../game/runtime'
+import { hero, unitById } from '../game/combat/state'
+import { blocksView, fieldTreeGeometry, treeShadow } from './fieldTrees'
+import { fieldRockGeometry, fieldRockShape } from './fieldRocks'
 import { CS, chunkContent, chunkKey, type ChunkContent } from '../world/chunks'
 import { activeKeys, markReady, pumpStream, subscribe, updateStream } from '../world/stream'
 import { RIVER_POINTS, buildGround, buildRibbon, roadColor, waterTexture } from './terrainMeshes'
 import type { P2 } from '../data/terrain'
 
 // ── 共用資源（所有區塊共用，不會被卸載） ──
+// 每個實例的顏色同時用於漫反射與自發光，保留主晶、側晶和菌傘各自的亮度。
+function glowMaterial(flatShading: boolean) {
+  const mat = new THREE.MeshLambertMaterial({ flatShading })
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute float glowPower;\nvarying float vGlowPower;\n' +
+      shader.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\nvGlowPower = glowPower;')
+    shader.fragmentShader = 'varying float vGlowPower;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>',
+        '#include <color_fragment>\ntotalEmissiveRadiance = diffuseColor.rgb * vGlowPower;')
+  }
+  return mat
+}
+
+function withGlow(g: THREE.BufferGeometry, power: number) {
+  g.setAttribute('glowPower', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(power), 1))
+  return g
+}
+
+function crystalCluster() {
+  const gem = new THREE.OctahedronGeometry(1, 0).scale(0.38, 1.25, 0.38)
+  const main = withGlow(gem.clone().translate(0, 1.1, 0), 0.55)
+  const side = withGlow(gem.clone().scale(0.55, 0.55, 0.55).rotateZ(-0.5).translate(0.45, 0.6, 0.1), 0.5)
+  const small = withGlow(gem.scale(0.45, 0.45, 0.45).rotateZ(0.6).rotateX(0.3).translate(-0.35, 0.5, -0.2), 0.5)
+  return { visible: mergeGeometries([main, side, small]), shadow: mergeGeometries([main, side]) }
+}
+const crystals = crystalCluster()
 const MAT = {
+  crystal: glowMaterial(true),
+  cap: glowMaterial(false),
   vcol: new THREE.MeshLambertMaterial({ vertexColors: true }),
   inst: new THREE.MeshLambertMaterial(),
   instFlat: new THREE.MeshLambertMaterial({ flatShading: true }),
+  fieldRock: new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true }),
   water: (() => {
     const t = waterTexture()
     t.repeat.set(1, 0.35)
     return new THREE.MeshLambertMaterial({ map: t, transparent: true, opacity: 0.88, emissive: '#2f8fc0', emissiveIntensity: 0.18 })
   })(),
-  bark: new THREE.MeshLambertMaterial({ color: '#9a6b45' }),
-  birch: new THREE.MeshLambertMaterial({ color: '#f1ece2' }),
   stem: new THREE.MeshLambertMaterial({ color: '#f4ead8' }),
 }
 const GEO = {
   grass: new THREE.ConeGeometry(0.06, 0.24, 4),
   flower: new THREE.SphereGeometry(0.07, 8, 6),
   rock: new THREE.DodecahedronGeometry(1, 0),
+  meadow: fieldRockGeometry('meadow'),
+  forest: fieldRockGeometry('forest'),
   pine: new THREE.ConeGeometry(1.6, 5, 7),
   fern: new THREE.ConeGeometry(0.42, 0.55, 5),
   boulder: new THREE.DodecahedronGeometry(1, 0),
-  trunk: new THREE.CylinderGeometry(0.17, 0.26, 1.6, 8),
-  birchTrunk: new THREE.CylinderGeometry(0.12, 0.17, 2.6, 8),
-  crown: new THREE.SphereGeometry(1, 14, 10),
-  pineTier: new THREE.ConeGeometry(1, 1, 8),
-  gem: new THREE.OctahedronGeometry(1, 0).scale(0.38, 1.25, 0.38),
+  crystal: crystals.visible,
   stem: new THREE.CylinderGeometry(0.16, 0.24, 1, 10),
-  cap: new THREE.SphereGeometry(0.75, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.7, 1),
-}
-/** 星晶與蘑菇：每種顏色一份發光材質，所有區塊共用 */
-const glowMats = new Map<string, THREE.MeshLambertMaterial>()
-const glow = (color: string, intensity: number, flat: boolean) => {
-  const k = `${color}|${intensity}|${flat}`
-  let m = glowMats.get(k)
-  if (!m) glowMats.set(k, (m = new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: intensity, flatShading: flat })))
-  return m
+  cap: withGlow(new THREE.SphereGeometry(0.75, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.7, 1), 0.18),
 }
 /**
  * 只畫進陰影的圖層：主鏡頭看不到，太陽的陰影鏡頭看得到（GameScene 的 Lighting 打開）。
- * 區塊的樹、星晶、蘑菇本身不投影，改由每個區塊一個合併的低面數網格投影：陰影 pass 從每區塊幾十次 draw call 降到 1 次。
+ * 區塊的樹、岩石、星晶、蘑菇本身不投影，改由每個區塊一個合併的低面數網格投影：陰影 pass 從每區塊幾十次 draw call 降到 1 次。
  */
 export const SHADOW_ONLY_LAYER = 1
 /** 投影零件的低面數版本（影子貼圖解析度看不出差別）；key 是畫面上用的幾何體 */
 const SHADOW_GEO = new Map<THREE.BufferGeometry, THREE.BufferGeometry>([
-  [GEO.crown, new THREE.SphereGeometry(1, 8, 6)],
-  [GEO.pineTier, GEO.pineTier],
-  [GEO.trunk, new THREE.CylinderGeometry(0.17, 0.26, 1.6, 6)],
-  [GEO.birchTrunk, new THREE.CylinderGeometry(0.12, 0.17, 2.6, 6)],
-  [GEO.gem, GEO.gem],
+  [GEO.crystal, crystals.shadow],
   [GEO.stem, new THREE.CylinderGeometry(0.16, 0.24, 1, 6)],
   [GEO.cap, new THREE.SphereGeometry(0.75, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.7, 1)],
 ])
+const treeShadows = { round: treeShadow('round'), pine: treeShadow('pine'), birch: treeShadow('birch') }
 const SHADOW_MAT = new THREE.MeshBasicMaterial()
 /** 標記「要投影」的零件（取代 castShadow），由 buildShadowProxy 合併 */
 const CAST = { shadowProxy: true }
 /** 測試用：所有區塊共用的資源（卸載時不能被丟棄） */
-export const SHARED_RESOURCES = { MAT, GEO, glowMats, SHADOW_GEO, SHADOW_MAT }
+export const SHARED_RESOURCES = { MAT, GEO, SHADOW_GEO, SHADOW_MAT }
 
 /** 把區塊裡標記 CAST 的零件換成低面數版本，合併成一個只投影的網格（座標相對於區塊群組） */
 function buildShadowProxy(root: THREE.Object3D): THREE.Mesh | null {
@@ -78,19 +97,27 @@ function buildShadowProxy(root: THREE.Object3D): THREE.Mesh | null {
   const v = new THREE.Vector3()
   const pos: number[] = []
   const idx: number[] = []
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh
-    if (!mesh.isMesh || !mesh.userData.shadowProxy) return
-    const g = SHADOW_GEO.get(mesh.geometry) ?? mesh.geometry
-    m.multiplyMatrices(inv, mesh.matrixWorld)
+  const instance = new THREE.Matrix4()
+  function append(g: THREE.BufferGeometry, matrix: THREE.Matrix4) {
     const base = pos.length / 3
     const p = g.attributes.position
     for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i).applyMatrix4(m)
+      v.fromBufferAttribute(p, i).applyMatrix4(matrix)
       pos.push(v.x, v.y, v.z)
     }
     if (g.index) for (let i = 0; i < g.index.count; i++) idx.push(base + g.index.getX(i))
     else for (let i = 0; i < p.count; i++) idx.push(base + i)
+  }
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !o.userData.shadowProxy) return
+    const g = SHADOW_GEO.get(o.geometry) ?? o.geometry
+    m.multiplyMatrices(inv, o.matrixWorld)
+    if (o instanceof THREE.InstancedMesh) {
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, instance)
+        append(g, instance.premultiply(m))
+      }
+    } else append(g, m)
   })
   if (!idx.length) return null
   const geo = new THREE.BufferGeometry()
@@ -106,6 +133,9 @@ function buildShadowProxy(root: THREE.Object3D): THREE.Mesh | null {
 
 type Shape = (t: Tuft) => [number, number, number]
 const SHAPE = {
+  crystal: ((t) => [0, t.s, t.s]) as Shape,
+  stem: ((t) => [0.5 * t.s, t.s, t.s]) as Shape,
+  cap: ((t) => [0.95 * t.s, t.s, t.s]) as Shape,
   grass: ((t) => [0.12 * t.s, t.s, t.s]) as Shape,
   flower: ((t) => [0.1, t.s, t.s * 0.7]) as Shape,
   rock: ((t) => [t.s * 0.45, t.s, t.s * 0.7]) as Shape,
@@ -113,7 +143,15 @@ const SHAPE = {
   fern: ((t) => [0.2 * t.s, t.s * 1.1, t.s * 0.75]) as Shape,
 }
 
-function Inst({ items, geometry, material, shape, castShadow }: { items: Tuft[]; geometry: THREE.BufferGeometry; material: THREE.Material; shape: Shape; castShadow?: boolean }) {
+function Inst({ items, geometry, material, shape, castShadow, tint = true, name }: {
+  items: Tuft[]
+  geometry: THREE.BufferGeometry
+  material: THREE.Material
+  shape: Shape
+  castShadow?: boolean
+  tint?: boolean
+  name?: string
+}) {
   const ref = useRef<THREE.InstancedMesh>(null!)
   useLayoutEffect(() => {
     if (!ref.current) return // 沒有物件時不建立 InstancedMesh
@@ -126,14 +164,32 @@ function Inst({ items, geometry, material, shape, castShadow }: { items: Tuft[];
       m.scale.set(sxz, sy, sxz)
       m.updateMatrix()
       ref.current.setMatrixAt(i, m.matrix)
-      ref.current.setColorAt(i, c.set(t.color))
+      if (tint) ref.current.setColorAt(i, c.set(t.color))
     })
     ref.current.instanceMatrix.needsUpdate = true
     if (ref.current.instanceColor) ref.current.instanceColor.needsUpdate = true
     ref.current.computeBoundingSphere()
-  }, [items, shape])
+  }, [items, shape, tint])
   if (!items.length) return null
-  return <instancedMesh ref={ref} args={[geometry, material, items.length]} castShadow={castShadow} receiveShadow={!castShadow} />
+  return <instancedMesh ref={ref} args={[geometry, material, items.length]} name={name} userData={castShadow ? CAST : undefined} receiveShadow={!castShadow} />
+}
+
+function ChunkRocks({ rocks }: { rocks: Tuft[] }) {
+  const groups = useMemo(() => {
+    const result: Record<'meadow' | 'forest' | 'other', Tuft[]> = { meadow: [], forest: [], other: [] }
+    for (const rock of rocks) {
+      const region = regionAtStrict(rock.x, rock.z)
+      result[region === 'meadow' || region === 'forest' ? region : 'other'].push(rock)
+    }
+    return result
+  }, [rocks])
+  return (
+    <>
+      <Inst items={groups.meadow} geometry={GEO.meadow} material={MAT.fieldRock} shape={fieldRockShape} castShadow />
+      <Inst items={groups.forest} geometry={GEO.forest} material={MAT.fieldRock} shape={fieldRockShape} castShadow />
+      <Inst items={groups.other} geometry={GEO.rock} material={MAT.instFlat} shape={SHAPE.rock} castShadow />
+    </>
+  )
 }
 
 function Boulders({ items, sink }: { items: Boulder[]; sink: number }) {
@@ -155,88 +211,61 @@ function Boulders({ items, sink }: { items: Boulder[]; sink: number }) {
     ref.current.computeBoundingSphere()
   }, [items, sink])
   if (!items.length) return null
-  return <instancedMesh ref={ref} args={[GEO.boulder, MAT.instFlat, items.length]} castShadow receiveShadow />
+  return <instancedMesh ref={ref} args={[GEO.boulder, MAT.instFlat, items.length]} userData={CAST} receiveShadow />
 }
 
-/** 區塊內的樹：擋在相機與主角之間時樹冠淡出（樹冠材質由區塊自己建立、卸載時丟棄） */
+function createSightLines() {
+  return {
+    player: new THREE.Line3(), enemy: new THREE.Line3(), locked: false,
+    landmark: new THREE.Line3(), base: new THREE.Line3(), lookingUp: false,
+  }
+}
+export const SightCtx = createContext(createSightLines())
+
 function ChunkTrees({ trees }: { trees: TreeDef[] }) {
-  const mats = useMemo(() => trees.map((t) => new THREE.MeshLambertMaterial({ color: t.color, flatShading: t.kind !== 'round' })), [trees])
-  useEffect(() => () => mats.forEach((m) => m.dispose()), [mats])
-  useFrame(({ camera }, dt) => {
-    const cx = camera.position.x
-    const cy = camera.position.y
-    const cz = camera.position.z
-    const sx = runtime.player.x - cx
-    const sz = runtime.player.z - cz
-    const len2 = sx * sx + sz * sz || 1
-    const k = 1 - Math.exp(-dt * 8)
-    trees.forEach((t, n) => {
-      const u = ((t.x - cx) * sx + (t.z - cz) * sz) / len2
-      let target = 1
-      if (u > 0.02 && u < 1.05) {
-        const d = Math.hypot(cx + sx * u - t.x, cz + sz * u - t.z)
-        const rayY = cy + (0.8 - cy) * u
-        if (d < 1.5 * t.s && rayY < 4.6 * t.s) target = 0.18
+  const sight = useContext(SightCtx)
+  const models = useMemo(() => trees.map((tree) => {
+    const geometry = fieldTreeGeometry(tree)
+    SHADOW_GEO.set(geometry, treeShadows[tree.kind])
+    const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: tree.kind !== 'round' })
+    return { tree, geometry, material }
+  }), [trees])
+  useEffect(() => () => models.forEach(({ material }) => material.dispose()), [models])
+  useFrame((_, dt) => {
+    const fadeOut = 1 - Math.exp(-dt * 18)
+    const restore = 1 - Math.exp(-dt * 8)
+    for (const { tree, material } of models) {
+      const blocked = blocksView(tree, sight.player) || (sight.locked && blocksView(tree, sight.enemy)) ||
+        (sight.lookingUp && (blocksView(tree, sight.landmark) || blocksView(tree, sight.base)))
+      const opacity = blocked ? 0.09 : 1
+      if (material.opacity === opacity) continue
+      material.opacity += (opacity - material.opacity) * (blocked ? fadeOut : restore)
+      if (Math.abs(material.opacity - opacity) < 0.003) material.opacity = opacity
+      const transparent = material.opacity < 1
+      if (material.transparent !== transparent) {
+        material.transparent = transparent
+        material.depthWrite = !transparent
+        material.needsUpdate = true
       }
-      const m = mats[n]
-      if (Math.abs(m.opacity - target) < 0.002) return
-      m.opacity += (target - m.opacity) * k
-      const transparent = m.opacity < 0.98
-      if (m.transparent !== transparent) {
-        m.transparent = transparent
-        m.needsUpdate = true
-      }
-    })
+    }
   })
   return (
     <>
-      {trees.map((t, n) => {
-        const m = mats[n]
-        return (
-          <group key={n} position={[t.x, 0, t.z]} rotation={[0, t.rot, 0]} scale={t.s}>
-            <mesh geometry={t.kind === 'birch' ? GEO.birchTrunk : GEO.trunk} material={t.kind === 'birch' ? MAT.birch : MAT.bark} position={[0, t.kind === 'birch' ? 1.3 : 0.8, 0]} userData={CAST} />
-            {t.kind === 'round' ? (
-              <>
-                <mesh geometry={GEO.crown} material={m} position={[0, 2.3, 0]} scale={1.15} userData={CAST} />
-                <mesh geometry={GEO.crown} material={m} position={[0.6, 2.95, 0.2]} scale={0.8} userData={CAST} />
-                <mesh geometry={GEO.crown} material={m} position={[-0.55, 2.8, -0.25]} scale={0.75} userData={CAST} />
-              </>
-            ) : t.kind === 'birch' ? (
-              <>
-                <mesh geometry={GEO.crown} material={m} position={[0, 3, 0]} scale={[0.95, 1.25, 0.95]} userData={CAST} />
-                <mesh geometry={GEO.crown} material={m} position={[0.35, 3.9, 0.1]} scale={[0.6, 0.8, 0.6]} userData={CAST} />
-              </>
-            ) : (
-              <>
-                <mesh geometry={GEO.pineTier} material={m} position={[0, 2, 0]} scale={[1.25, 1.9, 1.25]} userData={CAST} />
-                <mesh geometry={GEO.pineTier} material={m} position={[0, 3, 0]} scale={[0.95, 1.7, 0.95]} userData={CAST} />
-                <mesh geometry={GEO.pineTier} material={m} position={[0, 3.9, 0]} scale={[0.62, 1.4, 0.62]} userData={CAST} />
-              </>
-            )}
-          </group>
-        )
-      })}
+      {models.map(({ tree, geometry, material }, i) => (
+        <mesh key={i} geometry={geometry} material={material} userData={CAST}
+          position={[tree.x, 0, tree.z]} rotation={[0, tree.rot, 0]} scale={tree.s} />
+      ))}
     </>
   )
 }
 
-/** 月光山谷的星晶與大蘑菇（共用幾何與依顏色共用的發光材質） */
+// 每區塊至多繪製三次，各實例保留位置、朝向、大小及顏色。
 function GlowProps({ crystals, shrooms }: { crystals: Tuft[]; shrooms: Tuft[] }) {
   return (
     <>
-      {crystals.map((c, i) => (
-        <group key={`c${i}`} position={[c.x, 0, c.z]} rotation={[0, c.rot, 0]} scale={c.s}>
-          <mesh geometry={GEO.gem} material={glow(c.color, 0.55, true)} position={[0, 1.1, 0]} userData={CAST} />
-          <mesh geometry={GEO.gem} material={glow(c.color, 0.5, true)} position={[0.45, 0.6, 0.1]} rotation={[0, 0, -0.5]} scale={0.55} userData={CAST} />
-          <mesh geometry={GEO.gem} material={glow(c.color, 0.5, true)} position={[-0.35, 0.5, -0.2]} rotation={[0.3, 0, 0.6]} scale={0.45} />
-        </group>
-      ))}
-      {shrooms.map((m, i) => (
-        <group key={`m${i}`} position={[m.x, 0, m.z]} rotation={[0, m.rot, 0]} scale={m.s}>
-          <mesh geometry={GEO.stem} material={MAT.stem} position={[0, 0.5, 0]} userData={CAST} />
-          <mesh geometry={GEO.cap} material={glow(m.color, 0.18, false)} position={[0, 0.95, 0]} userData={CAST} />
-        </group>
-      ))}
+      <Inst name="valley-crystal" items={crystals} geometry={GEO.crystal} material={MAT.crystal} shape={SHAPE.crystal} castShadow />
+      <Inst name="valley-stem" items={shrooms} geometry={GEO.stem} material={MAT.stem} shape={SHAPE.stem} tint={false} castShadow />
+      <Inst name="valley-cap" items={shrooms} geometry={GEO.cap} material={MAT.cap} shape={SHAPE.cap} castShadow />
     </>
   )
 }
@@ -269,19 +298,22 @@ function useChunkGeometry(c: ChunkContent) {
   const geo = useMemo(() => {
     const x0 = c.cx * CS
     const z0 = c.cz * CS
-    const list: { geo: THREE.BufferGeometry; mat: THREE.Material; y?: number }[] = []
+    const solid: THREE.BufferGeometry[] = []
+    const strips: { geo: THREE.BufferGeometry; mat: THREE.Material }[] = []
     ROAD_POINTS.forEach((r, i) => {
       for (const run of runsInside(r.pts, x0, z0, r.width)) {
-        list.push({ geo: buildRibbon(run, r.width + 0.55, 0.022 + i * 0.002, roadColor(true)), mat: MAT.vcol })
-        list.push({ geo: buildRibbon(run, r.width, 0.03 + i * 0.002, roadColor(false)), mat: MAT.vcol })
+        solid.push(buildRibbon(run, r.width + 0.55, 0.022 + i * 0.002, roadColor(true)))
+        solid.push(buildRibbon(run, r.width, 0.03 + i * 0.002, roadColor(false)))
       }
     })
     for (const run of runsInside(RIVER_POINTS, x0, z0, RIVER.hw + 1.5)) {
-      list.push({ geo: buildRibbon(run, RIVER.hw * 2 + 2.4, 0.02, (_, col) => col.set('#d8c99a')), mat: MAT.vcol })
-      list.push({ geo: buildRibbon(run, RIVER.hw * 2 + 0.7, 0.03, (_, col) => col.set('#4fa3c9')), mat: MAT.vcol })
-      list.push({ geo: buildRibbon(run, RIVER.hw * 2 + 0.1, 0.05), mat: MAT.water })
+      solid.push(buildRibbon(run, RIVER.hw * 2 + 2.4, 0.02, (_, col) => col.set('#d8c99a')))
+      solid.push(buildRibbon(run, RIVER.hw * 2 + 0.7, 0.03, (_, col) => col.set('#4fa3c9')))
+      strips.push({ geo: buildRibbon(run, RIVER.hw * 2 + 0.1, 0.05), mat: MAT.water })
     }
-    return { ground: buildGround(x0, z0, CS, 2), strips: list }
+    // 保留獨立的地面點擊與透明水面，只合併同材質的道路和河床。
+    if (solid.length) strips.push({ geo: mergeGeometries(solid), mat: MAT.vcol })
+    return { ground: buildGround(x0, z0, CS, 2), strips }
   }, [c])
   // 卸載時丟掉這個區塊自己建立的網格（共用的幾何體與材質不動）
   useEffect(
@@ -300,7 +332,7 @@ function Chunk({ chunkK, onGroundClick }: { chunkK: string; onGroundClick: (e: T
   const c = chunkContent(cx, cz)
   const geo = useChunkGeometry(c)
   const group = useRef<THREE.Group>(null!)
-  // 樹、星晶、蘑菇合併成一個只投影的網格（子元件已經掛上場景，這裡讀得到位置）；卸載時丟掉
+  // 樹、岩石、星晶、蘑菇合併成一個只投影的網格（子元件已經掛上場景，這裡讀得到位置）；卸載時丟掉
   useLayoutEffect(() => {
     const root = group.current
     const proxy = buildShadowProxy(root)
@@ -324,7 +356,7 @@ function Chunk({ chunkK, onGroundClick }: { chunkK: string; onGroundClick: (e: T
       ))}
       <Inst items={c.grass} geometry={GEO.grass} material={MAT.inst} shape={SHAPE.grass} />
       <Inst items={c.flowers} geometry={GEO.flower} material={MAT.inst} shape={SHAPE.flower} />
-      <Inst items={c.rocks} geometry={GEO.rock} material={MAT.instFlat} shape={SHAPE.rock} castShadow />
+      {c.rocks.length > 0 && <ChunkRocks rocks={c.rocks} />}
       <Inst items={c.ferns} geometry={GEO.fern} material={MAT.instFlat} shape={SHAPE.fern} />
       <Inst items={c.borderTrees} geometry={GEO.pine} material={MAT.instFlat} shape={SHAPE.pine} />
       <Boulders items={c.boulders} sink={0.25} />
@@ -354,6 +386,28 @@ export function InChunk({ x, z, children }: { x: number; z: number; children: Re
 /** 依主角位置串流區塊；children（地標、建築）透過 InChunk 決定要不要畫 */
 export function StreamedWorld({ onGroundClick, children }: { onGroundClick: (e: ThreeEvent<MouseEvent>) => void; children?: ReactNode }) {
   const loaded = useSyncExternalStore(sub, getSnapshot)
+  const sight = useMemo(createSightLines, [])
+  // 在各區塊更新前統一取一次鎖定目標，避免每棵樹都搜尋戰鬥單位。
+  useFrame(({ camera }) => {
+    sight.player.start.copy(camera.position)
+    sight.player.end.set(runtime.player.x, 0.8, runtime.player.z)
+    // 手動仰視時讓地標前方的樹沿用戰鬥視線的淡出。
+    const site = camera.matrixWorld.elements[9] < 0 && TALL_LANDMARKS.find(({ x, z }) =>
+      (runtime.player.x - x) ** 2 + (runtime.player.z - z) ** 2 < LOOK_UP_RANGE ** 2)
+    sight.lookingUp = !!site
+    if (site) {
+      sight.landmark.start.copy(camera.position)
+      sight.landmark.end.set(site.x, site.focusY, site.z)
+      sight.base.start.copy(camera.position)
+      sight.base.end.set(site.x, 2, site.z)
+    }
+    const target = unitById(hero()?.targetId ?? null)
+    sight.locked = !!target?.alive && target.team === 'enemy'
+    if (sight.locked && target) {
+      sight.enemy.start.copy(camera.position)
+      sight.enemy.end.set(target.x, Math.max(0.5, target.radius), target.z)
+    }
+  }, -1)
   useFrame((_, dt) => {
     updateStream(runtime.player.x, runtime.player.z)
     pumpStream()
@@ -362,10 +416,12 @@ export function StreamedWorld({ onGroundClick, children }: { onGroundClick: (e: 
   })
   return (
     <LoadedCtx.Provider value={loaded}>
-      {[...loaded].map((k) => (
-        <Chunk key={k} chunkK={k} onGroundClick={onGroundClick} />
-      ))}
-      {children}
+      <SightCtx.Provider value={sight}>
+        {[...loaded].map((k) => (
+          <Chunk key={k} chunkK={k} onGroundClick={onGroundClick} />
+        ))}
+        {children}
+      </SightCtx.Provider>
     </LoadedCtx.Provider>
   )
 }

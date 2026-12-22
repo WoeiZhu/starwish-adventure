@@ -77,6 +77,9 @@ export function chunkContent(cx: number, cz: number): ChunkContent {
   return c
 }
 
+/** 可跨過的小石子半徑為零，場景也依相同規則決定石頭高度。 */
+export const rockColliderRadius = (rock: Tuft) => rock.s > 0.45 ? 0.75 * rock.s : 0
+
 /**
  * 區塊內裝飾的碰撞體：樹 r = 0.34·s；石頭 s > 0.45 時 r = 0.75·s；星晶 s > 0.75 時 r = 0.45·s；
  * 蘑菇 s > 0.9 時 r = 0.25·s。邊界山壁、草、花、蕨類沒有碰撞（山脊岩石的碰撞在 world.ts）。
@@ -85,7 +88,10 @@ export function chunkColliders(cx: number, cz: number): Collider[] {
   const c = chunkContent(cx, cz)
   const out: Collider[] = []
   for (const t of c.trees) out.push({ kind: 'circle', x: t.x, z: t.z, r: 0.34 * t.s })
-  for (const r of c.rocks) if (r.s > 0.45) out.push({ kind: 'circle', x: r.x, z: r.z, r: 0.75 * r.s })
+  for (const rock of c.rocks) {
+    const radius = rockColliderRadius(rock)
+    if (radius) out.push({ kind: 'circle', x: rock.x, z: rock.z, r: radius })
+  }
   for (const g of c.crystals) if (g.s > 0.75) out.push({ kind: 'circle', x: g.x, z: g.z, r: 0.45 * g.s })
   for (const m of c.shrooms) if (m.s > 0.9) out.push({ kind: 'circle', x: m.x, z: m.z, r: 0.25 * m.s })
   return out

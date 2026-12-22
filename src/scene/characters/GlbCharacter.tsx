@@ -1,17 +1,20 @@
 // GLB 骨架人物：載入 Character/ 的模型，並以程式驅動骨頭做待機 / 行走 / 跑步。
 // 模型本身只有靜止姿勢（沒有動畫片段），所以動作在這裡依移動速度即時計算。
-import { useEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { RUN_SPEED, WALK_SPEED } from '../../game/runtime'
 import { useGame } from '../../game/store'
-import { animDt } from '../../game/combat/feel'
+import { animDt, HIT_FLASH } from '../../game/combat/feel'
 import { withMeshopt } from '../gltf'
 import type { CharacterModelProps } from './types'
 import { Gear } from './Gear'
 import { captureHands } from './weapons'
+import { LoadBoundary } from '../ErrorBoundary'
+import { KnightCloth } from './KnightCloth'
+import { KnightPonytail } from './KnightPonytail'
 
 /** 模型原始高度約 1.25，放大到與場景比例一致的 1.4 */
 const TARGET_HEIGHT = 1.4
@@ -54,7 +57,7 @@ function pose(r: BoneRig | undefined, x: number, y: number, z: number) {
   r.bone.quaternion.copy(r.rest).multiply(_q)
 }
 
-export function GlbCharacter({ appearance, motion }: CharacterModelProps) {
+export function GlbCharacter({ appearance, motion, knightOutfit, knightPonytail }: CharacterModelProps) {
   const gltf = useLoader(GLTFLoader, appearance.modelUrl!, withMeshopt)
 
   const model = useMemo(() => {
@@ -87,7 +90,7 @@ export function GlbCharacter({ appearance, motion }: CharacterModelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gltf])
 
-  const anim = useRef({ t: Math.random() * 10, phase: 0, move: 0, run: 0 })
+  const anim = useRef({ t: Math.random() * 10, phase: 0, move: 0, run: 0, recoil: 0 })
 
   useFrame((_, dtRaw) => {
     if (useGame.getState().paused) return
@@ -99,7 +102,11 @@ export function GlbCharacter({ appearance, motion }: CharacterModelProps) {
     const k = 1 - Math.exp(-dt * 10)
     s.move += (THREE.MathUtils.clamp(speed / WALK_SPEED, 0, 1) - s.move) * k
     s.run += (THREE.MathUtils.clamp((speed - WALK_SPEED) / (RUN_SPEED - WALK_SPEED), 0, 1) - s.run) * k
-    if (s.move > 0.03) s.phase += dt * THREE.MathUtils.lerp(8, 12.5, s.run)
+    const knight = appearance.weapon === 'sword'
+    if (s.move > 0.03) {
+      const cadence = knight ? speed * THREE.MathUtils.lerp(2.65, 2.15, s.run) : THREE.MathUtils.lerp(8, 12.5, s.run)
+      s.phase += dt * cadence
+    }
 
     const sw = Math.sin(s.phase)
     const idle = 1 - s.move
@@ -108,7 +115,13 @@ export function GlbCharacter({ appearance, motion }: CharacterModelProps) {
     const armAmp = THREE.MathUtils.lerp(0.5, 1.0, s.run) * s.move
     const lean = (0.05 + 0.2 * s.run) * s.move
     // 攻擊：右手往前上方揮出再收回
-    const hit = Math.sin(THREE.MathUtils.clamp(motion?.current?.attack ?? 0, 0, 1) * Math.PI)
+    const remaining = THREE.MathUtils.clamp(motion?.current?.attack ?? 0, 0, 1)
+    const hit = Math.sin(remaining * Math.PI)
+    // 騎士的前段收劍、後段斜切；相位仍沿用戰鬥的 attackAnim。
+    const sweep = knight ? Math.sin(2 * Math.PI * remaining) * hit : 0
+    const hurt = knight ? THREE.MathUtils.clamp((motion?.current?.hitFlash ?? 0) / HIT_FLASH, 0, 1) : 0
+    s.recoil = THREE.MathUtils.damp(s.recoil, hurt, hurt > s.recoil ? 38 : 13, dt)
+    const guard = knight ? 0.22 * s.move + 0.2 * hit + 0.55 * s.recoil : 0
 
     // 腿：前後擺動（繞 X 軸負向 = 往前），後擺時小腿彎曲
     pose(rig.LeftUpLeg, -sw * legAmp, 0, 0)
@@ -117,14 +130,14 @@ export function GlbCharacter({ appearance, motion }: CharacterModelProps) {
     pose(rig.RightLeg, Math.max(0, sw) * legAmp * 1.1 + 0.15 * s.move, 0, 0)
 
     // 手臂：與腿反向擺動，跑步時手肘彎曲
-    pose(rig.LeftArm, sw * armAmp + breath * 0.03 * idle, 0, -ARM_DOWN - breath * 0.02 * idle)
-    pose(rig.RightArm, -sw * armAmp + breath * 0.03 * idle - 2.3 * hit, 0, ARM_DOWN * (1 - 0.8 * hit) + breath * 0.02 * idle)
+    pose(rig.LeftArm, sw * armAmp * (knight ? 0.45 : 1) + breath * 0.03 * idle - guard, 0, -ARM_DOWN - breath * 0.02 * idle)
+    pose(rig.RightArm, -sw * armAmp + breath * 0.03 * idle - 2.3 * hit, 0.48 * sweep, ARM_DOWN * (1 - 0.8 * hit) + breath * 0.02 * idle)
     const elbow = -(0.25 + 0.75 * s.run) * s.move
-    pose(rig.LeftForeArm, elbow, 0, 0)
+    pose(rig.LeftForeArm, elbow - guard * 0.55, 0, 0)
     pose(rig.RightForeArm, elbow - 0.5 * hit, 0, 0)
 
     // 身體：前傾、左右微晃、呼吸；頭部保持抬起並輕微擺動
-    pose(rig.Spine02, lean + breath * 0.012 * idle + 0.2 * hit, sw * 0.08 * s.move + 0.55 * hit, 0)
+    pose(rig.Spine02, lean + breath * 0.012 * idle + 0.2 * hit - 0.39 * s.recoil, sw * 0.08 * s.move + 0.55 * hit + 0.33 * sweep, 0.12 * s.recoil)
     pose(rig.Spine, breath * 0.015 * idle, -sw * 0.05 * s.move, 0)
     pose(rig.Head, -lean * 0.7 + Math.sin(s.t * 1.1) * 0.03 * idle, 0, Math.sin(s.t * 0.8) * 0.045 * idle)
 
@@ -150,6 +163,12 @@ export function GlbCharacter({ appearance, motion }: CharacterModelProps) {
   return (
     <>
       <primitive object={model.scene} scale={model.scale} position={[0, model.offsetY, 0]} />
+      {knightPonytail && model.rig.Head && <LoadBoundary><Suspense fallback={null}>
+        <KnightPonytail head={model.rig.Head.bone} motion={motion} />
+      </Suspense></LoadBoundary>}
+      {knightOutfit && <LoadBoundary><Suspense fallback={null}>
+        <KnightCloth scene={model.scene} outfit={knightOutfit} />
+      </Suspense></LoadBoundary>}
       <Gear hands={model.hands} appearance={appearance} scale={model.scale} armDown={ARM_DOWN} motion={motion} />
     </>
   )

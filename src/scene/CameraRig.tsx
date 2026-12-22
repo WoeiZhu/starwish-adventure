@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import { useFrame, useThree } from '@react-three/fiber'
 import { TOWN_PORTAL } from '../data/town'
 import { SPAWN } from '../data/world'
+import { LOOK_UP_RANGE, MOON_CAVE, TALL_LANDMARKS } from '../data/terrain'
 import { cutscene, sampleCutscene, updateCutscene } from '../game/cutscene'
 import { interactables } from '../game/story'
 import { inOverworld } from '../world/maps'
@@ -301,16 +302,36 @@ export function CameraRig() {
 
     // 模式內：距離越遠俯角越大
     const t = THREE.MathUtils.clamp((c.dist - M.minDist) / (M.maxDist - M.minDist), 0, 1)
-    const basePitch = THREE.MathUtils.lerp(M.minPitch, M.maxPitch, Math.pow(t, 0.7))
+    let basePitch = THREE.MathUtils.lerp(M.minPitch, M.maxPitch, Math.pow(t, 0.7))
+    // 從南側望向洞口時抬高視線。先調整基準再套用手動俯仰，保留水平操控方向。
+    let caveView = 0
+    if (g.camMode === 'immersive' && inOverworld()) {
+      const x = c.tx - MOON_CAVE.x, z = c.tz - MOON_CAVE.z
+      const smooth = THREE.MathUtils.smoothstep
+      if (z > 2 && z < 17 && Math.abs(x) < 10) {
+        const alignment = (x * Math.sin(c.yaw) + z * Math.cos(c.yaw)) / Math.hypot(x, z)
+        caveView = smooth(alignment, 0.76, 0.97) * smooth(z, 2, 6) * (1 - smooth(z, 11, 17))
+          * (1 - smooth(Math.abs(x), 5, 10)) * smooth(c.dist, 4, 7)
+        basePitch -= 0.39 * caveView
+      }
+    }
     // 拖曳加上的俯仰偏移：限制在模式範圍附近
-    c.tiltT = THREE.MathUtils.clamp(c.tiltT, M.minPitch - 0.1 - basePitch, M.maxPitch + 0.1 - basePitch)
+    // 面向高地標手動上滑時才多開一段仰視。一般移動、回正與探索模式維持原視角。
+    const facingLandmark = g.camMode === 'immersive' && inOverworld() && TALL_LANDMARKS.some((site) => {
+      const x = c.tx - site.x, z = c.tz - site.z
+      const range = Math.hypot(x, z)
+      return range < LOOK_UP_RANGE && x * Math.sin(c.yaw) + z * Math.cos(c.yaw) > 0.68 * range
+    })
+    const floor = facingLandmark ? -0.12 : M.minPitch - 0.1
+    c.tiltT = THREE.MathUtils.clamp(c.tiltT, floor - basePitch, M.maxPitch + 0.1 - basePitch)
     c.tilt += (c.tiltT - c.tilt) * (1 - Math.exp(-dt * 10))
-    let pitch = THREE.MathUtils.clamp(basePitch + c.tilt, CAM.minPitch, CAM.maxPitch)
+    const requestedPitch = basePitch + c.tilt
+    let pitch = THREE.MathUtils.clamp(requestedPitch, CAM.minPitch, CAM.maxPitch)
     let dist = c.dist
     let yaw = c.yaw
     let tx = c.tx
     let tz = c.tz
-    let ty = THREE.MathUtils.lerp(0.98, 0.6, t)
+    let ty = THREE.MathUtils.lerp(0.98, 0.6, t) + 0.81 * caveView
 
     const b = blend.current
     const k = (rate: number) => 1 - Math.exp(-dt * rate)
@@ -369,6 +390,11 @@ export function CameraRig() {
 
     camera.position.set(tx + dx * c.eff, Math.max(CAM.minHeight, ty + dy * c.eff), tz + dz * c.eff)
     camera.lookAt(tx, ty, tz)
+    // 到達相機離地限制後只旋轉視線，保留角色腳下的空間。
+    if (requestedPitch < CAM.minPitch && g.camMode === 'immersive' && inOverworld()) {
+      const margin = Math.max(0, deg(19) - Math.atan2(ty, c.eff))
+      camera.rotateX(Math.min(margin, CAM.minPitch - requestedPitch) * (1 - b.talk) * (1 - b.gate))
+    }
     // 過場：把一般鏡頭的位置與注視點，依權重換成運鏡路徑上的位置（最後一段權重降到 0，平滑接回）
     if (cutscene.state === 'active') {
       const w = sampleCutscene(cinePos, cineLook)

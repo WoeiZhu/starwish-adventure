@@ -1,8 +1,8 @@
 // 3D 場景層入口：光照、世界、主角、NPC、史萊姆與相機。
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { ENEMY_SLOTS } from '../game/combat/state'
+import { ENEMY_SLOTS, enemyAt, hero } from '../game/combat/state'
 import { runtime } from '../game/runtime'
 import { useGame, type Quality } from '../game/store'
 import { updatePortals } from '../game/travel'
@@ -27,6 +27,42 @@ import { World } from './World'
 function Portals() {
   useFrame(() => updatePortals())
   return null
+}
+
+// 骨架網格的靜態外框不含動畫。用槽位外層一次判斷整隻怪，保留本體、配件與影子的空間。
+// 放在 CameraRig 之後，旋轉鏡頭當幀就使用新視角。動畫、鎖定與戰鬥照常更新。
+function EnemySlots() {
+  const slots = useRef<(THREE.Group | null)[]>([])
+  const { view, projection, bounds } = useMemo(() => ({
+    view: new THREE.Frustum(), projection: new THREE.Matrix4(), bounds: new THREE.Sphere(),
+  }), [])
+  useFrame(({ camera }) => {
+    const field = useGame.getState().mapId === 'overworld'
+    const target = hero()?.targetId
+    if (field) {
+      camera.updateMatrixWorld()
+      view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    }
+    for (let i = 0; i < ENEMY_SLOTS; i++) {
+      const slot = slots.current[i]
+      if (!slot) continue
+      const u = enemyAt(i)
+      if (!field || !u || u.tier !== 'normal' || u.castle !== null || u.id === target ||
+          u.targetId || u.attackAnim > 0 || !u.alive ||
+          (u.x - runtime.player.x) ** 2 + (u.z - runtime.player.z) ** 2 <= 14 ** 2) {
+        slot.visible = true
+        continue
+      }
+      bounds.center.set(u.x, 1.5, u.z)
+      bounds.radius = Math.max(6, 6 * u.radius)
+      slot.visible = view.intersectsSphere(bounds)
+    }
+  })
+  return <>{Array.from({ length: ENEMY_SLOTS }, (_, i) => (
+    <group key={i} name={`enemy-slot-${i}`} ref={g => { slots.current[i] = g }}>
+      <Enemy slot={i} />
+    </group>
+  ))}</>
 }
 
 const SKY = '#d6eefa'
@@ -75,6 +111,26 @@ function Lighting({ castle }: { castle: boolean }) {
       />
     </>
   )
+}
+
+/** 限山谷試走頁。每秒更新一次，讀取上一幀含陰影的繪製次數。 */
+function ValleyMeter() {
+  const sample = useRef({ frames: 0, calls: 0, seconds: 0 })
+  useFrame(({ gl }, dt) => {
+    const s = sample.current
+    if (dt > 1 || !gl.info.render.calls) {
+      s.frames = s.calls = s.seconds = 0
+      return
+    }
+    s.frames++
+    s.calls += gl.info.render.calls
+    s.seconds += dt
+    if (s.seconds < 1) return
+    const meter = document.getElementById('valley-meter')
+    if (meter) meter.textContent = `${Math.round(s.frames / s.seconds)} FPS · ${Math.round(s.calls / s.frames)} 次/幀`
+    s.frames = s.calls = s.seconds = 0
+  })
+  return null
 }
 
 /** 開發模式：把 renderer 與 scene 掛到 window.__sw，自動化測試用來量效能與記憶體 */
@@ -149,12 +205,11 @@ export function GameScene() {
       <SkillVfx />
       <MoveMarker />
       <Interactables />
-      {Array.from({ length: ENEMY_SLOTS }, (_, i) => (
-        <Enemy key={i} slot={i} />
-      ))}
       <CameraRig />
+      <EnemySlots />
       {cap > 0 && <FrameCap fps={cap} />}
       <DevHooks />
+      {import.meta.env.MODE === 'valley-preview' && <ValleyMeter />}
     </Canvas>
   )
 }

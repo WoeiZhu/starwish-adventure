@@ -7,7 +7,9 @@ import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { S } from '../data/layout'
 import { WORLD_CENTER, groundHeight } from '../data/terrain'
-import { GROVE, SPRING, RUINS, RUIN_PILLARS, HOUSES, PLAZA, SIGN, WELL, type HouseDef } from '../data/world'
+import { GROVE, SPRING, RUINS, HOUSES, PLAZA, SIGN, WELL, type HouseDef } from '../data/world'
+import { Spring } from './Spring'
+import { Ruins } from './Ruins'
 import { Landmarks } from './Landmarks'
 import { Sea } from './Sea'
 import { LAYOUT } from '../data/town'
@@ -197,34 +199,6 @@ function Forest({ zs }: { zs: number[] }) {
   )
 }
 
-/** 古代石環：石板地面與八根石柱（祭壇本身是可互動物件） */
-function Ruins() {
-  return (
-    <group>
-      <mesh position={[RUINS.x, 0.035, RUINS.z]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <circleGeometry args={[RUINS.r + 1.6, 32]} />
-        <meshLambertMaterial color="#cfc8ba" />
-      </mesh>
-      <mesh position={[RUINS.x, 0.045, RUINS.z]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[RUINS.r - 1.4, RUINS.r - 1.1, 48]} />
-        <meshLambertMaterial color="#a89fd0" />
-      </mesh>
-      {RUIN_PILLARS.map((p, i) => (
-        <group key={i} position={[p.x, 0, p.z]}>
-          <mesh position={[0, i % 3 === 0 ? 0.6 : 1, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[0.42, 0.52, i % 3 === 0 ? 1.2 : 2, 8]} />
-            <meshLambertMaterial color="#b9b2a6" flatShading />
-          </mesh>
-          <mesh position={[0, i % 3 === 0 ? 1.3 : 2.1, 0]} castShadow>
-            <boxGeometry args={[1.1, 0.28, 1.1]} />
-            <meshLambertMaterial color="#a39c90" flatShading />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  )
-}
-
 /** 星晶林：淡紫色石地（星晶本身在區塊裡） */
 function GroveFloor() {
   return (
@@ -232,49 +206,6 @@ function GroveFloor() {
       <circleGeometry args={[GROVE.r + 1, 32]} />
       <meshLambertMaterial color="#b8b4d8" />
     </mesh>
-  )
-}
-
-/** 月泉：石砌泉邊、發光的泉水、漂浮的光點 */
-function Spring() {
-  const spring = useRef<THREE.Mesh>(null!)
-  const orbs = useRef<THREE.Group>(null!)
-  useFrame((state) => {
-    const t = state.clock.elapsedTime
-    ;(spring.current.material as THREE.MeshLambertMaterial).emissiveIntensity = 0.55 + Math.sin(t * 1.6) * 0.12
-    orbs.current.children.forEach((o, i) => {
-      const a = t * 0.35 + i * 1.7
-      o.position.set(Math.cos(a) * (2 + (i % 3)), 0.7 + Math.sin(t * 1.3 + i) * 0.35, Math.sin(a) * (2 + (i % 3)))
-    })
-  })
-  return (
-    <group position={[SPRING.x, 0, SPRING.z]}>
-      <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <circleGeometry args={[SPRING.r + 1.6, 40]} />
-        <meshLambertMaterial color="#cfd6d0" />
-      </mesh>
-      <mesh ref={spring} position={[0, 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[SPRING.r - 0.4, 40]} />
-        <meshLambertMaterial color="#8fdcff" emissive="#6fc8ff" emissiveIntensity={0.55} transparent opacity={0.85} />
-      </mesh>
-      {Array.from({ length: 14 }, (_, i) => {
-        const a = (i / 14) * Math.PI * 2
-        return (
-          <mesh key={i} position={[Math.cos(a) * (SPRING.r + 0.5), 0.18, Math.sin(a) * (SPRING.r + 0.5)]} rotation={[0, a, 0]} scale={[0.55, 0.3, 0.4]} castShadow>
-            <dodecahedronGeometry args={[1, 0]} />
-            <meshLambertMaterial color="#a9b3ad" flatShading />
-          </mesh>
-        )
-      })}
-      <group ref={orbs}>
-        {Array.from({ length: 7 }, (_, i) => (
-          <mesh key={i}>
-            <sphereGeometry args={[0.09, 8, 6]} />
-            <meshBasicMaterial color="#e6fbff" />
-          </mesh>
-        ))}
-      </group>
-    </group>
   )
 }
 

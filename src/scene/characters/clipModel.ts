@@ -27,7 +27,7 @@ export interface BoneRest {
   /** 靜止時骨頭在模型空間的朝向 */
   world: THREE.Quaternion
   worldInv: THREE.Quaternion
-  /** 手臂微調用：上一幀動作播放後、疊加前的本地旋轉（初值為靜止姿勢），每幀先還原成這個，疊加才不會累積 */
+  /** 上一幀動作播放後、疊加前的本地旋轉（初值為靜止姿勢），每幀先還原成這個，疊加才不會累積 */
   base: THREE.Quaternion
 }
 
@@ -87,12 +87,17 @@ const _e = new THREE.Euler()
 const _d = new THREE.Quaternion()
 const _q = new THREE.Quaternion()
 
-/** 在目前動作的姿勢上疊加一個「模型空間」的旋轉（X 左右軸、Y 上下軸、Z 前後軸）。要在 mixer.update 之後呼叫。 */
+/** mixer.update 後疊加一次模型空間旋轉，下次播放或更新前用 restorePose 還原。 */
 export function addPose(r: BoneRest | undefined, x: number, y: number, z: number) {
   if (!r) return
+  r.base.copy(r.bone.quaternion)
   _d.setFromEuler(_e.set(x, y, z, 'XYZ'))
   _q.copy(r.worldInv).multiply(_d).multiply(r.world)
   r.bone.quaternion.multiply(_q)
+}
+
+export function restorePose(r: BoneRest | undefined) {
+  if (r) r.bone.quaternion.copy(r.base)
 }
 
 const _r = new THREE.Quaternion()
@@ -118,10 +123,7 @@ const ARM_PARTS = ['Arm', 'ForeArm', 'Hand'] as const
  */
 export function restoreArmPose(bones: Record<string, BoneRest>) {
   for (const part of ARM_PARTS)
-    for (const side of ['Left', 'Right']) {
-      const r = bones[side + part]
-      if (r) r.bone.quaternion.copy(r.base)
-    }
+    for (const side of ['Left', 'Right']) restorePose(bones[side + part])
 }
 
 /** 記下疊加前的姿勢，再疊手臂微調（左側設定，右側鏡像為 x, -y, -z），角度乘上 weight。要在 mixer.update 之後呼叫。 */
