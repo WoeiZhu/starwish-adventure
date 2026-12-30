@@ -178,7 +178,7 @@ const MIST_Z = (() => {
 const MIST_BANDS = [0, 1, 2].map((k) => MIST_Z.slice(Math.floor((k * MIST_Z.length) / 3), Math.floor(((k + 1) * MIST_Z.length) / 3)))
 
 /** 迷霧森林：一層低矮、緩慢飄動的霧氣（地面顏色由區域配色決定） */
-function Forest({ zs }: { zs: number[] }) {
+function Forest({ zs, sphere }: { zs: number[]; sphere: THREE.SphereGeometry }) {
   const mist = useRef<THREE.Group>(null!)
   useFrame((state) => {
     mist.current.children.forEach((m, i) => {
@@ -189,8 +189,7 @@ function Forest({ zs }: { zs: number[] }) {
     <>
       <group ref={mist}>
         {zs.map((z, i) => (
-          <mesh key={i} position={[MIST_X0 + MIST_SPAN / 2, 0.5 + (i % 3) * 0.25, z]} scale={[6, 0.5, 3.5]}>
-            <sphereGeometry args={[1, 12, 8]} />
+          <mesh key={i} geometry={sphere} position={[MIST_X0 + MIST_SPAN / 2, 0.5 + (i % 3) * 0.25, z]} scale={[6, 0.5, 3.5]}>
             <meshBasicMaterial color="#e8f6ef" transparent opacity={0.28} depthWrite={false} />
           </mesh>
         ))}
@@ -210,7 +209,7 @@ function GroveFloor() {
 }
 
 /** 天上的雲（山丘改由地面起伏與遠景山脈取代） */
-function Backdrop() {
+function Backdrop({ sphere }: { sphere: THREE.SphereGeometry }) {
   const clouds = useMemo(
     () =>
       Array.from({ length: 9 }, (_, i) => {
@@ -228,8 +227,7 @@ function Backdrop() {
             [5, -0.6, 1, 3.6],
             [-5, -0.8, -1, 3.8],
           ].map(([x, y, z, r], j) => (
-            <mesh key={j} position={[x, y, z]} scale={[r, r * 0.55, r * 0.8]}>
-              <sphereGeometry args={[1, 12, 8]} />
+            <mesh key={j} geometry={sphere} position={[x, y, z]} scale={[r, r * 0.55, r * 0.8]}>
               <meshBasicMaterial color="#ffffff" fog={false} />
             </mesh>
           ))}
@@ -240,6 +238,9 @@ function Backdrop() {
 }
 
 export function World() {
+  // 各段霧會隨區塊反覆掛載。雲和霧只共用形狀，離開野外才一起釋放。
+  const sphere = useMemo(() => new THREE.SphereGeometry(1, 12, 8), [])
+  useEffect(() => () => sphere.dispose(), [sphere])
   return (
     <>
       <FarGround />
@@ -264,7 +265,7 @@ export function World() {
         </InChunk>
         {MIST_BANDS.map((zs, i) => (
           <InChunk key={i} x={MIST_X0 + MIST_SPAN / 2} z={zs.reduce((a, b) => a + b, 0) / zs.length}>
-            <Forest zs={zs} />
+            <Forest zs={zs} sphere={sphere} />
           </InChunk>
         ))}
         <InChunk {...RUINS}>
@@ -278,7 +279,7 @@ export function World() {
         </InChunk>
         <Landmarks />
       </StreamedWorld>
-      <Backdrop />
+      <Backdrop sphere={sphere} />
     </>
   )
 }

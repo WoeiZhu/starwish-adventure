@@ -2,7 +2,8 @@
 // 隊友（暗殺者、藥師）另外會播 Attack（出手時）、指定的特殊動作（Heal）與 Death（倒下）。
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
+import { prepareFieldShaders } from '../fieldShaders'
 import { RUN_SPEED, WALK_SPEED } from '../../game/runtime'
 import { useGame } from '../../game/store'
 import { animDt } from '../../game/combat/feel'
@@ -16,6 +17,13 @@ const LOCOMOTION = ['Idle', 'Walk', 'Run']
 
 export function ClipCharacter({ appearance, motion }: CharacterModelProps) {
   const model = useClipModel(appearance.clipModelUrl!, appearance.clipHeight ?? TARGET_HEIGHT)
+  const get = useThree(s => s.get)
+  // 第二章夥伴的裝備跟著模型一起載入。還沒走入鏡頭時先編譯，不影響對話或定位。
+  useEffect(() => {
+    if (!motion && appearance.clipArmPose) {
+      prepareFieldShaders(get(), [model.scene])?.catch(() => { /* 首次繪製會再檢查著色器 */ })
+    }
+  }, [get, model, motion, appearance.clipArmPose])
   const cur = useRef<THREE.AnimationAction | undefined>(undefined)
   /** 一次性動作（攻擊、治療、倒下）播放中：播完前不切回移動動作 */
   const once = useRef<{ action: THREE.AnimationAction; until: number } | null>(null)

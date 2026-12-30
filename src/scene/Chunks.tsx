@@ -1,7 +1,7 @@
 // 分區塊畫出世界：每個區塊有自己的地面、道路與河流片段、草花石頭蕨類（InstancedMesh）、
 // 樹木、星晶與蘑菇、山脊與邊界岩壁。區塊卸載時只丟掉自己建立的網格與材質，
 // 所有區塊共用的幾何體與材質放在模組層，永遠不會被丟棄。
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
@@ -326,7 +326,8 @@ function useChunkGeometry(c: ChunkContent) {
   return geo
 }
 
-function Chunk({ chunkK, onGroundClick }: { chunkK: string; onGroundClick: (e: ThreeEvent<MouseEvent>) => void }) {
+// 同一座標的內容固定。串流清單更新時只掛載新區塊，樹木淡出仍由 useFrame 逐幀處理。
+const Chunk = memo(function Chunk({ chunkK, onGroundClick }: { chunkK: string; onGroundClick: (e: ThreeEvent<MouseEvent>) => void }) {
   const t0 = performance.now()
   const [cx, cz] = chunkK.split(',').map(Number)
   const c = chunkContent(cx, cz)
@@ -365,7 +366,7 @@ function Chunk({ chunkK, onGroundClick }: { chunkK: string; onGroundClick: (e: T
       {c.trees.length > 0 && <ChunkTrees trees={c.trees} />}
     </group>
   )
-}
+})
 
 // ── 目前載入的區塊（給 InChunk 判斷要不要畫地標） ──
 const LoadedCtx = createContext<Set<string>>(new Set())

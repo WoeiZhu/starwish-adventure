@@ -57,7 +57,10 @@ check('開局：載入畫面出現（畫布、提示、標籤）', v1.shown && v
 check('載入畫面不擋點擊（pointer-events: none）', v1.pe === 'none', v1.pe)
 await shot('1_loading_start')
 await ready()
-const barA = await ev(() => parseFloat(document.querySelector('.ls-fill')?.style.width ?? '0'))
+const barA = await ev(() => {
+  const fill = document.querySelector('.ls-fill')
+  return fill ? Math.round(fill.getBoundingClientRect().width / fill.parentElement.clientWidth * 100) : 0
+})
 await wait(1700) // 最短停留 0.9 s + 淡出 0.38 s
 const gone = await ev(() => !document.querySelector('.loading-screen'))
 check('載完之後（停留＋淡出）載入畫面消失', gone, `進度條曾到 ${barA}%`)

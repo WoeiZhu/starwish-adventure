@@ -1,0 +1,151 @@
+{
+  "version": "R36",
+  "automated": "PASS",
+  "phone": "NOT RUN",
+  "publication": "HOLD",
+  "records": 223,
+  "packageFiles": 137,
+  "requested": 28,
+  "models": {
+    "all": {
+      "files": 219,
+      "errors": 5,
+      "warnings": 68,
+      "bytes": 692906084
+    },
+    "packaged": {
+      "files": 94,
+      "errors": 0,
+      "warnings": 27,
+      "bytes": 50729436
+    },
+    "batch": {
+      "files": 8,
+      "errors": 0,
+      "warnings": 0,
+      "bytes": 738644
+    },
+    "repairs": {
+      "files": 5,
+      "errors": 0,
+      "warnings": 1,
+      "bytes": 25380420
+    }
+  },
+  "rights": {
+    "candidates": 106,
+    "pending": 106
+  },
+  "lodPairs": 7,
+  "near": 95924,
+  "far": 33643,
+  "repairPairs": 24,
+  "repairPeak": 1,
+  "batchViews": 24,
+  "suites": {
+    "world": 138,
+    "mobile-perf": 11,
+    "story": 35,
+    "camfollow": 11,
+    "engage": 28,
+    "leave": 9
+  },
+  "checks": 232,
+  "intro": 7,
+  "skills": 23,
+  "developmentViews": 56,
+  "wardrobe": 13,
+  "visibility": 56,
+  "streamVisits": 30,
+  "before": {
+    "postReady": 247.7,
+    "firstReturn": 647.6
+  },
+  "timings": {
+    "desktop": {
+      "startup": 1763,
+      "postReady": 35.6,
+      "firstReturn": 87.7,
+      "secondLap": 35,
+      "changed": 0
+    },
+    "mobile-touch": {
+      "startup": 1827,
+      "postReady": 35.2,
+      "firstReturn": 139.6,
+      "secondLap": 52.7,
+      "changed": 0
+    },
+    "fallback": {
+      "startup": 1731,
+      "postReady": 52.9,
+      "firstReturn": 87.7,
+      "secondLap": 35.4,
+      "changed": 0
+    },
+    "touch-fallback": {
+      "startup": 1675,
+      "postReady": 34.7,
+      "firstReturn": 140.4,
+      "secondLap": 36.4,
+      "changed": 0
+    },
+    "touch-loading": {
+      "startup": 1707,
+      "postReady": 37.4,
+      "firstReturn": 105.2,
+      "secondLap": 70.7,
+      "changed": 0
+    }
+  },
+  "rate": {
+    "spring-R35": {
+      "fps": 28.7,
+      "medianWebGLDraws": 116,
+      "pos": {
+        "x": 0,
+        "z": -94.7
+      }
+    },
+    "spring-R36": {
+      "fps": 28.5,
+      "medianWebGLDraws": 114,
+      "pos": {
+        "x": 0,
+        "z": -94.7
+      }
+    },
+    "elder-R35": {
+      "fps": 28.5,
+      "medianWebGLDraws": 130,
+      "pos": {
+        "x": -33.21,
+        "z": -9.44
+      }
+    },
+    "elder-R36": {
+      "fps": 28.7,
+      "medianWebGLDraws": 130,
+      "pos": {
+        "x": -33.21,
+        "z": -9.44
+      }
+    },
+    "ruins-R35": {
+      "fps": 28.5,
+      "medianWebGLDraws": 212,
+      "pos": {
+        "x": 37,
+        "z": -12.65
+      }
+    },
+    "ruins-R36": {
+      "fps": 28.5,
+      "medianWebGLDraws": 212,
+      "pos": {
+        "x": 37,
+        "z": -12.65
+      }
+    }
+  }
+}

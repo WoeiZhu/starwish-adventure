@@ -1,7 +1,10 @@
 // 可互動物件：村長、商人、待招募夥伴、寶箱、祭壇。靠近顯示提示，按 F 或點擊互動。
 import { Suspense, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { useFrame, useLoader, type ThreeEvent } from '@react-three/fiber'
+import { extend, useFrame, useLoader, type ThreeEvent } from '@react-three/fiber'
+import { NpcGroup } from './actorTransforms'
+import { usePotionShaders } from './potionShaders'
+import type { FieldView } from './fieldShadows'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MERCHANT_APPEARANCE, NPC_ELDER_APPEARANCE, buildAppearance } from '../data/appearance'
 import { LOOT_URLS } from '../data/lootModels'
@@ -254,6 +257,7 @@ function PotionBottles() {
     withMeshopt,
   )
   const bottles = useMemo(() => gltfs.map((g) => prepareProp(g.scene).clone(true)), [gltfs])
+  usePotionShaders(bottles[0])
   return (
     <>
       {bottles.map((b, i) => (
@@ -289,7 +293,9 @@ const POTION_SELLERS = new Set(['merchant', 'town-npc-general-vendor'])
 
 const MARKER_Y: Partial<Record<Interactable['kind'], number>> = { altar: 2.2, stele: 2.7, grove: 3.2, spring: 2.08, lever: 1.6, notice: 1.8 }
 
-function Item({ it }: { it: Interactable }) {
+const Npc = extend(NpcGroup)
+
+function Item({ it, view }: { it: Interactable; view: FieldView }) {
   const root = useRef<THREE.Group>(null!)
   const appearance = useMemo(
     () =>
@@ -332,7 +338,11 @@ function Item({ it }: { it: Interactable }) {
   return (
     <group position={[it.x, 0, it.z]} onClick={onClick}>
       <group ref={root} rotation={[0, it.facing, 0]}>
-        {person && <CharacterModel appearance={appearance} />}
+        {person && (
+          <Npc args={[view, it.x, it.z]} name={`npc-${it.id}`}>
+            <CharacterModel appearance={appearance} />
+          </Npc>
+        )}
         {it.kind === 'chest' && <ChestModel state="closed" fallback={<Chest />} />}
         {it.kind === 'altar' && <Altar active={it.marker} />}
         {it.kind === 'stele' && <Stele active={it.marker} />}
@@ -367,7 +377,7 @@ function OpenedChestItem({ c }: { c: OpenedChest }) {
   )
 }
 
-export function Interactables() {
+export function Interactables({ view }: { view: FieldView }) {
   const [list, setList] = useState<Interactable[]>(() => interactables())
   const [opened, setOpened] = useState<OpenedChest[]>([])
   const signature = useRef('')
@@ -430,7 +440,7 @@ export function Interactables() {
   return (
     <>
       {list.map((it) => (
-        <Item key={it.id} it={it} />
+        <Item key={it.id} it={it} view={view} />
       ))}
       {opened.map((c) => (
         <OpenedChestItem key={c.def.id} c={c} />

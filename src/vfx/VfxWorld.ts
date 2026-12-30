@@ -811,7 +811,8 @@ export class VfxWorld {
     show(this.trails.acquire().mesh)
     show(this.orbs.acquire().group)
     try {
-      renderer.compile(scene, camera)
+      // 只預編譯特效，沿用主場景的光照與霧。避免連同場景內所有隱藏模型一起提交。
+      renderer.compile(this.root, camera, scene)
     } finally {
       for (const o of temp) o.visible = false
     }

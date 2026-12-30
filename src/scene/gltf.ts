@@ -2,7 +2,7 @@
 import { useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
-import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import type { GLTFLoader, GLTFLoaderPlugin, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import type { GateVolume } from '../data/town'
 import { runtime } from '../game/runtime'
@@ -37,9 +37,27 @@ export function useGateFade(materials: THREE.Material[], vol: GateVolume) {
   })
 }
 
+// 同一個模型會被複製到多個角色槽。讓 SkinnedMesh.copy 帶走各自的初始包圍盒，
+// 避免每次用 Box3 量身高時又逐頂點套用骨骼。不可共用 geometry 的未蒙皮外框。
+function initialSkinBounds(parser: GLTFParser): GLTFLoaderPlugin {
+  return {
+    name: 'StarwishInitialSkinBounds',
+    afterRoot({ scene }) {
+      if (!parser.json.skins?.length) return null
+      // GLTFLoader 在 afterRoot 結束後才更新世界矩陣，這裡先同步整棵骨架。
+      scene.updateMatrixWorld(true)
+      scene.traverse(node => {
+        if (node instanceof THREE.SkinnedMesh && !node.boundingBox) node.computeBoundingBox()
+      })
+      return null
+    },
+  }
+}
+
 /** tools/assets 壓縮過的 GLB 用 meshopt 壓網格，載入時要設定解碼器 */
 export const withMeshopt = (loader: GLTFLoader) => {
   loader.setMeshoptDecoder(MeshoptDecoder)
+  loader.register(initialSkinBounds)
 }
 
 /** 釋放一個 GLB 場景用到的網格、材質、貼圖 */

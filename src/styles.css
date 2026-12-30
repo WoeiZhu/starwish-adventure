@@ -660,7 +660,9 @@ button.skill > * {
 }
 .ls-fill {
   height: 100%;
-  width: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
   border-radius: 999px;
   background: linear-gradient(90deg, #ffb3cc, #ffd95a);
   box-shadow: 0 0 12px rgba(255, 217, 90, 0.8);

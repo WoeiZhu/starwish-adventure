@@ -2,7 +2,8 @@
 // 只掛到骨頭上，不另外畫東西；弓有「拉弦放箭」動畫，攻擊時播放一次。
 import { Suspense, useLayoutEffect, useRef, type RefObject } from 'react'
 import * as THREE from 'three'
-import { useFrame, useLoader } from '@react-three/fiber'
+import { useFrame, useLoader, useThree } from '@react-three/fiber'
+import { revealWhenReady } from '../fieldShaders'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { Appearance } from '../../data/appearance'
 import { useGame } from '../../game/store'
@@ -29,6 +30,7 @@ function ProceduralGear({ hands, appearance, scale, armDown }: GearProps) {
 }
 
 function ModelGear({ hands, appearance, scale, armDown, motion }: GearProps) {
+  const get = useThree(s => s.get)
   const parts: { url: string; kind: 'weapon' | 'shield' }[] = []
   if (appearance.weaponModel) parts.push({ url: appearance.weaponModel, kind: 'weapon' })
   if (appearance.shieldModel) parts.push({ url: appearance.shieldModel, kind: 'shield' })
@@ -57,7 +59,12 @@ function ModelGear({ hands, appearance, scale, armDown, motion }: GearProps) {
         anim.current = { mixer, action }
       }
     })
+    const finish = revealWhenReady(get(), list, () => {
+      const temporary = attachProceduralGear(hands, appearance, scale, armDown)
+      return () => detachGear(temporary)
+    })
     return () => {
+      finish?.()
       if (anim.current) {
         anim.current.mixer.stopAllAction()
         anim.current.mixer.uncacheRoot(anim.current.mixer.getRoot())
@@ -67,7 +74,7 @@ function ModelGear({ hands, appearance, scale, armDown, motion }: GearProps) {
       detachGear(list)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gltfs, hands, appearance, scale, armDown])
+  }, [get, gltfs, hands, appearance, scale, armDown])
 
   useFrame((_, dtRaw) => {
     const a = anim.current

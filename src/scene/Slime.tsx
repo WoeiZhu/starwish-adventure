@@ -10,6 +10,12 @@ import { useGame } from '../game/store'
 
 const BODY = new THREE.SphereGeometry(0.45, 24, 18)
 const DOT = new THREE.SphereGeometry(1, 12, 10)
+// 槽位重換怪物時會短暫重掛載。固定色的臉部材質和 DOT 一起共用，
+// 避免最後一隻替代模型卸下時釋放著色器，下一批又在畫面中重新編譯。
+const INK = new THREE.MeshBasicMaterial({ color: '#2b1b12' })
+const GLINT = new THREE.MeshBasicMaterial({ color: '#ffffff' })
+const SHINE = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.75 })
+const BLUSH = new THREE.MeshBasicMaterial({ color: '#ff8fa3', transparent: true, opacity: 0.6 })
 const WHITE = new THREE.Color('#ffffff')
 const BLACK = new THREE.Color('#000000')
 
@@ -98,25 +104,16 @@ export function Slime({ slot }: { slot: number }) {
             </mesh>
           ))}
         </group>
-        <mesh geometry={DOT} position={[-0.17, 0.56, 0.24]} scale={[0.09, 0.05, 0.04]} rotation={[-0.5, -0.4, 0.4]}>
-          <meshBasicMaterial color="#ffffff" transparent opacity={0.75} />
-        </mesh>
+        <mesh geometry={DOT} material={SHINE} position={[-0.17, 0.56, 0.24]} scale={[0.09, 0.05, 0.04]} rotation={[-0.5, -0.4, 0.4]} />
         {[-1, 1].map((sd) => (
           <group key={sd} position={[sd * 0.15, 0.36, 0.385]} rotation={[0, sd * 0.36, 0]}>
-            <mesh geometry={DOT} scale={[0.05, 0.07, 0.03]}>
-              <meshBasicMaterial color="#2b1b12" />
-            </mesh>
-            <mesh geometry={DOT} position={[-0.012, 0.025, 0.026]} scale={0.018}>
-              <meshBasicMaterial color="#ffffff" />
-            </mesh>
-            <mesh geometry={DOT} position={[sd * 0.1, -0.08, -0.03]} scale={[0.05, 0.028, 0.02]}>
-              <meshBasicMaterial color="#ff8fa3" transparent opacity={0.6} />
-            </mesh>
+            <mesh geometry={DOT} material={INK} scale={[0.05, 0.07, 0.03]} />
+            <mesh geometry={DOT} material={GLINT} position={[-0.012, 0.025, 0.026]} scale={0.018} />
+            <mesh geometry={DOT} material={BLUSH} position={[sd * 0.1, -0.08, -0.03]} scale={[0.05, 0.028, 0.02]} />
           </group>
         ))}
-        <mesh position={[0, 0.27, 0.435]} rotation={[0.1, 0, Math.PI]}>
+        <mesh material={INK} position={[0, 0.27, 0.435]} rotation={[0.1, 0, Math.PI]}>
           <torusGeometry args={[0.035, 0.009, 8, 14, Math.PI]} />
-          <meshBasicMaterial color="#2b1b12" />
         </mesh>
       </group>
     </group>

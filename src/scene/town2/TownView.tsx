@@ -5,10 +5,11 @@
 //       建築擋住鏡頭時淡出（不拉近鏡頭），城牆與塔則由鏡頭防穿模處理。
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { useFrame, useLoader, type ThreeEvent } from '@react-three/fiber'
+import { useFrame, useLoader, useThree, type ThreeEvent } from '@react-three/fiber'
+import { revealWhenReady } from '../fieldShaders'
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { buildAppearance, modelUrl } from '../../data/appearance'
-import { MODULE_DIMS, WORLD_SCALE, blockersOf, type ModuleId, type Piece, type TownLayout } from '../../data/townLayout'
+import { MODULE_DIMS, WORLD_GATE, WORLD_SCALE, blockersOf, type ModuleId, type Piece, type TownLayout } from '../../data/townLayout'
 import { runtime } from '../../game/runtime'
 import { CharacterModel } from '../characters/CharacterModel'
 import { TownLife } from './TownLife'
@@ -656,6 +657,15 @@ export function TownView({ layout: L, mode, quality, showSurroundings = true, on
   const shell = mode === 'shell'
   const shadows = quality !== 'saver'
   const modules = useModules(L, shell)
+  const root = useRef<THREE.Group>(null!)
+  const get = useThree(s => s.get)
+  useLayoutEffect(() => {
+    // 出城或在城門旁讀檔時，城牆必須立刻出現。
+    const p = runtime.player
+    if (shell && Math.hypot(p.x - WORLD_GATE.x, p.z - WORLD_GATE.z) > 35) {
+      return revealWhenReady(get(), [root.current])
+    }
+  }, [get, shell])
   const fade = useMemo<FadeRegistry>(() => new Map(), [])
   useBuildingFade(L, fade, !shell)
   const walls = useMemo(() => wallPieces(L), [L])
@@ -683,7 +693,7 @@ export function TownView({ layout: L, mode, quality, showSurroundings = true, on
   town2Stats.instances = walls.pieces.length + trees.length
 
   return (
-    <group>
+    <group ref={root}>
       <Ground L={L} shell={shell} onClick={onGroundClick} />
       <Roads L={L} shell={shell} />
       {L.gate && (

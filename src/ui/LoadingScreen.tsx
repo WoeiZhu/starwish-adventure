@@ -272,7 +272,8 @@ export function LoadingScreen() {
       last = now
       if (loadingRef.current) progress.current += (0.92 - progress.current) * (1 - Math.exp(-dt * 1.1))
       else progress.current += (1 - progress.current) * (1 - Math.exp(-dt * 12))
-      if (bar.current) bar.current.style.width = `${(progress.current * 100).toFixed(1)}%`
+      // 固定漸層和光暈的繪製尺寸，動畫只變更合成比例。
+      if (bar.current) bar.current.style.transform = `scaleX(${progress.current})`
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)

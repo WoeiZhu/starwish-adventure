@@ -39,9 +39,16 @@ export function SkillVfx() {
 
   useEffect(() => {
     scene.add(world.root)
-    world.prewarm(gl, scene, camera)
+    // StrictMode 的首次掛載會立刻清理。等本輪 effect 結束，避免驅動仍在編譯就釋放材質。
+    let active = true
+    if (import.meta.env.DEV) {
+      queueMicrotask(() => {
+        if (active) world.prewarm(gl, scene, camera)
+      })
+    } else world.prewarm(gl, scene, camera)
     skillVfxRef.world = world
     return () => {
+      if (import.meta.env.DEV) active = false
       skillVfxRef.world = null
       tracked.clear()
       meteors.clear()

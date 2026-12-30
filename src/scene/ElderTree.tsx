@@ -1,6 +1,7 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
+import { prepareFieldShaders } from './fieldShaders'
 import { ELDER_TREE, mulberry32 } from '../data/terrain'
 import { hero, unitById } from '../game/combat/state'
 import { runtime } from '../game/runtime'
@@ -97,6 +98,11 @@ function obscures(camera: THREE.Vector3, x: number, z: number) {
 }
 
 export function ElderTree() {
+  const root = useRef<THREE.Group>(null!)
+  const get = useThree(s => s.get)
+  useEffect(() => {
+    prepareFieldShaders(get(), [root.current])?.catch(() => { /* 入鏡時仍可正常編譯 */ })
+  }, [get])
   const body = useRef<THREE.MeshBasicMaterial>(null!)
   const lights = useRef<THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>>(null!)
   useFrame(({ camera, clock, size, gl }, dt) => {
@@ -122,7 +128,7 @@ export function ElderTree() {
     }
   })
   return (
-    <group name="elder-tree" position={[ELDER_TREE.x, 0, ELDER_TREE.z]} rotation-y={0.96}>
+    <group name="elder-tree" ref={root} position={[ELDER_TREE.x, 0, ELDER_TREE.z]} rotation-y={0.96}>
       <mesh geometry={tree} castShadow>
         <meshBasicMaterial ref={body} vertexColors />
       </mesh>
